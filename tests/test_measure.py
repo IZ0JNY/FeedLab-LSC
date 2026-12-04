@@ -115,10 +115,10 @@ def test_far_field_distance():
 def test_project_keeps_the_measurements():
     from feedlab import app_measure, project
     from feedlab.wizard import Dish
-    m = {"s11": {"name": "feed.s1p", "f_ghz": [10.3, 10.4], "s11_db": [-20.0, -22.0], "cable_loss_db": 0.5},
+    m = {"s11": {"name": "feed.s1p", "f_ghz": [1.29, 1.30], "s11_db": [-20.0, -22.0], "cable_loss_db": 0.5},
          "pattern": {"text": "0; 0; 0"}, "noise": {"y_sun": 12.3, "nf": 0.6}}
     assert "measurements" in project.INPUT_KEYS
-    p = {"inputs": {"f_ghz": 10.368, "feed_kind": "w2imu", "measurements": m,
+    p = {"inputs": {"f_ghz": 1.296, "feed_kind": "w2imu", "measurements": m,
                     "dish": {"kind": "prime", "D_mm": 1200, "fD": 0.4}}}
     S = {"measurements": {"s11": {"old": 1}}}
     project.apply(S, p)

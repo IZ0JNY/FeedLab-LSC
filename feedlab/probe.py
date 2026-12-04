@@ -24,10 +24,44 @@ from dataclasses import dataclass, field
 
 from .waveguide import wavelength_mm
 
-# connectors: name -> (centre pin Ø, suggested probe rod Ø, panel hole Ø for the flange-mount version, max GHz)
+@dataclass(frozen=True)
+class Connector:
+    """Square 4-hole flange jack (female) screwed on the outside of the guide wall. The dielectric (PTFE) goes
+    through the wall, the probe is the centre pin (or a rod soldered to it) that sticks into the guide."""
+    name: str
+    pin_diam: float            # centre contact Ø
+    ptfe_diam: float           # dielectric Ø = centre hole in the wall (the wall becomes the outer conductor)
+    flange: float              # flange side (square)
+    spacing: float             # fixing holes, centre to centre (along a side)
+    fix_hole: float            # fixing hole Ø in the wall (clearance) ...
+    tap_drill: float           # ... or tap drill Ø to thread the wall
+    screw: str
+    f_max_ghz: float
+    rod_diam: float            # suggested probe rod Ø (thicker = more bandwidth)
+    parts: tuple = ()          # (maker, code, note) commercial references
+    sources: tuple = ()
+
+
+# Dimensions from the makers' drawings (December 2026):
+#  N: Telegärtner J01021A0202 / J01021C0103 (flange 25.4, holes 18.25, Ø 3.3), Amphenol 332100 (25.40, 18.20);
+#     N line outer conductor Ø 7.0 mm (IEC 61169-16), centre conductor Ø 3.04 mm.
+#  SMA: Pasternack PE4111 and Fairview FMCN1685 (flange 12.70, holes 8.64, flange holes Ø 2.59, recommended
+#     2.72), Bulgin RFSMAA4JCC… (12.70 / 8.60, extended PTFE Ø 3.9-4.1 mm).
 CONNECTORS = {
-    "N": (3.04, 4.0, 4.6, 11.0),          # N chassis socket, 4-hole flange; probe: brass/copper rod Ø 3-4 mm
-    "SMA": (1.27, 1.3, 4.1, 18.0),        # SMA flange socket with long PTFE; probe: the pin or a Ø 1.3-2 mm rod
+    "N": Connector("N", 3.04, 7.0, 25.4, 18.25, 3.3, 2.5, "M3", 11.0, 4.0,
+                   parts=(("Telegärtner", "J01021A0202", "flangia 25,4 mm, fori 18,25 mm, 0-11 GHz"),
+                          ("Telegärtner", "J01021C0103", "N con flangia a 4 fori, a saldare"),
+                          ("Amphenol RF", "172117", "N da pannello, flangia 4 fori, terminale tondo")),
+                   sources=("https://www.telegaertner.com/fileadmin/pdms_files/J01021A0202KP.pdf",
+                            "https://telegaertner.com/fileadmin/pdms_files/J01021C0103KP.pdf",
+                            "https://www.amphenolrf.com/172117-30.html")),
+    "SMA": Connector("SMA", 1.27, 4.1, 12.7, 8.64, 2.7, 2.05, "M2.5", 18.0, 1.3,
+                     parts=(("Bulgin", "RFSMAA4JCCDGFI", "PTFE prolungato Ø 3,9 × 15 mm, pin 0,64 mm"),
+                            ("Pasternack", "PE4111", "flangia 12,7 mm, fori 8,64 mm, a saldare"),
+                            ("Fairview Microwave", "FMCN1685", "flangia 12,7 mm, fori 8,64 mm, coppa a saldare")),
+                     sources=("https://bulgin.com/products/pub/media/bulgin/data/SMA_Series_RF_Connectors.pdf",
+                              "https://pasternack.com/images/ProductPDF/PE4111.pdf",
+                              "https://fairviewmicrowave.com/content/dam/infinite-electronics/product-assets/fairview-microwave/product-datasheets/FMCN1685.pdf")),
 }
 PROBE_LEN_LAMBDA = 0.23                    # probe length / λ0, starting value (trim it)
 TE11_CUTOFF = 1.8412                       # first root of J1'
@@ -83,7 +117,8 @@ def design(f_ghz: float, guide_diam: float, connector: str | None = None, ports:
     if guide_diam > TM01_CUTOFF * lam / math.pi:
         warns.append(f"guida Ø {guide_diam:.1f} mm: propaga anche il TM01 (oltre {TM01_CUTOFF * lam / math.pi:.1f} mm); "
                      "la sonda deve restare ben centrata")
-    pin, rod, _hole, fmax = CONNECTORS[connector]
+    con = CONNECTORS[connector]
+    rod, fmax = con.rod_diam, con.f_max_ghz
     if f_ghz > fmax:
         warns.append(f"connettore {connector} non adatto a {f_ghz:g} GHz")
     zs = [lg / 4] if ports == 1 else [lg / 4, 3 * lg / 4]
@@ -122,3 +157,27 @@ def check_feed(geo, launcher: Launcher) -> list[str]:
         out.append(f"guida d'ingresso lunga {L:.1f} mm: per {'le sonde' if launcher.ports == 2 else 'la sonda'} "
                    f"servono almeno {launcher.min_guide_len:.1f} mm dal fondo all'inizio della tromba")
     return out
+
+
+def holes(launcher: Launcher, z0: float = 0.0) -> list[dict]:
+    """Holes to drill in the input guide wall for each connector: z from the backshort, angle around the axis
+    (0° and 90° for two probes), centre hole Ø and the 4 fixing holes (offsets on the flattened wall, mm).
+    z0: z of the inner face of the backshort in the feed's coordinates (the base plate thickness)."""
+    con = CONNECTORS[launcher.connector]
+    h = con.spacing / 2
+    out = []
+    for k, z in enumerate(launcher.probe_z):
+        out.append({"z": z0 + z, "angle_deg": 90.0 * k, "centre_diam": con.ptfe_diam, "fix_diam": con.fix_hole,
+                    "tap_drill": con.tap_drill, "screw": con.screw,
+                    "fix": [(-h, -h), (h, -h), (h, h), (-h, h)]})
+    return out
+
+
+def flat_spot_ok(launcher: Launcher) -> tuple[bool, float]:
+    """The square flange sits on a round tube: the gap under its corners (sagitta over the half diagonal of the
+    flange) must stay small, else a flat seat (spot face) or a saddle is needed. Returns (ok, gap mm)."""
+    con = CONNECTORS[launcher.connector]
+    R = launcher.guide_diam / 2 + launcher.wall
+    half = con.flange / 2
+    gap = R - math.sqrt(max(R * R - half * half, 0.0))
+    return gap <= 0.3, gap

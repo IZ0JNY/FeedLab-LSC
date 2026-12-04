@@ -66,8 +66,14 @@ def w2imu(f_ghz: float, B_lambda: float | None = None, fD: float | None = None,
             raise ValueError("give B_lambda or fD")
         B_lambda = 2.35 * fD
     notes = []
-    if not 1.22 <= B_lambda <= 1.9:
-        notes.append("B fuori da 1.22-1.9 λ: TM11 sotto il taglio o propagano modi superiori (TE12)")
+    if B_lambda < 1.25:
+        # f/D below ~0.53 (deep prime-focus dishes, common on 23-6 cm): the TM11 would be below cutoff in the
+        # aperture and the horn cannot be built; keep the smallest working aperture and say so
+        notes.append(f"f/D troppo basso per il W2IMU (B = {B_lambda:.2f} λ < 1.25 λ, TM11 sotto il taglio): apertura "
+                     "portata a 1.25 λ; per f/D 0.35-0.5 usa VE4MA o Chaparral")
+        B_lambda = 1.25
+    elif B_lambda > 1.9:
+        notes.append("B oltre 1.9 λ: propagano modi superiori (TE12)")
     flare = flare_half_deg or 44.6 / B_lambda
     C = w2imu_phasing_length_lambda(B_lambda)
     A = input_lambda

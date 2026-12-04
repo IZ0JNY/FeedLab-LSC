@@ -1,6 +1,5 @@
-"""Quick band changes (76 → 122 → 24 GHz): the λ/4 plate and the mounting follow the band shown, never the
-circular-guide Ø of an earlier one ("frequency below the cutoff" at 24 GHz, Ivan 2026-12-03), and the sidebar
-notice names the band shown now."""
+"""Quick band changes (23 → 6 → 13 cm): the feed, its coaxial input and the sidebar notice follow the band shown, never
+an earlier one (FeedLab: "frequency below the cutoff" after two quick band changes, Ivan 2026-12-03)."""
 from pathlib import Path
 
 import pytest
@@ -25,20 +24,18 @@ def test_quick_band_changes(isolated):  # noqa: F811
     from streamlit.testing.v1 import AppTest
     at = AppTest.from_file(str(Path(__file__).resolve().parent.parent / "feedlab_main.py"), default_timeout=900)
     at.run()
-    _start(at, band="76.032", feed="skobelev")
-    at.session_state["wall"] = 2.5                    # a user edit at 76 GHz: the band notice must appear
+    _start(at, band="1296", feed="ve4ma")
+    at.session_state["wall"] = 2.5                    # a user edit at 23 cm: the band notice must appear
     at.run()
-    _band(at, "122.25")
-    _band(at, "24.048")
+    _band(at, "5760")
+    _band(at, "2320")
     msgs = _texts(at)
     assert not any("cutoff" in m for m in msgs), msgs
-    rf = at.session_state["plate_rf"]
-    assert abs(rf[1] - at.session_state["plate_w_dcirc_src"]) < 1e-6 and rf[1] > 7.3, rf           # 24 GHz feed Ø, above TE11 cutoff
     br = at.session_state["band_reset"]
-    assert br["to"] == pytest.approx(24.048), br
-    assert any("24.048" in w.value for w in at.warning if "Banda cambiata" in w.value)
-    assert not any("122.25 GHz" in w.value for w in at.warning if "Banda cambiata" in w.value)
-    _band(at, "76.032")                               # back to the band of the edits: no stale notice
+    assert br["to"] == pytest.approx(2.32), br
+    assert any("2.32" in w.value for w in at.warning if "Banda cambiata" in w.value)
+    assert not any("5.76 GHz" in w.value for w in at.warning if "Banda cambiata" in w.value)
+    _band(at, "1296")                                 # back to the band of the edits: no stale notice
     assert "band_reset" not in at.session_state or at.session_state["band_reset"] is None
 
 

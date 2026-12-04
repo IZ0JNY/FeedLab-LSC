@@ -74,6 +74,26 @@ def ruze_loss_db(rms: float, lam: float) -> float:
     return -685.8 * (rms / lam) ** 2
 
 
+def mesh_reactance(g: float, d: float, lam: float) -> float:
+    """Normalised shunt reactance X/Z0 of a square wire mesh (opening g, wire Ø d, g << λ), normal incidence:
+    X = (g/λ)·ln(g/(π·d)) (Marcuvitz, Waveguide Handbook §5.20; the formula of the ham mesh-dish tables)."""
+    if g <= 0 or d <= 0:
+        raise ValueError("maglia e filo devono essere > 0")
+    return (g / lam) * math.log(max(g / (math.pi * d), 1.0 + 1e-9))
+
+
+def mesh_leakage(g: float, d: float, lam: float) -> float:
+    """Fraction of the power that goes through the mesh (lost behind the dish, and ground noise seen through it):
+    |T|² = 4X²/(1 + 4X²) for a shunt inductive grid."""
+    x2 = 4 * mesh_reactance(g, d, lam) ** 2
+    return x2 / (1 + x2)
+
+
+def mesh_loss_db(g: float, d: float, lam: float) -> float:
+    """Gain loss of a mesh reflector (negative dB): the reflected power is 1/(1 + 4X²)."""
+    return 10 * math.log10(1 - mesh_leakage(g, d, lam))
+
+
 def lens_thickness_mm(deviation_mm: float, phi_deg: float, eps_r: float) -> float:
     """Dielectric correcting lens in front of the feed (Sergei RW3BP, 77 GHz): a surface deviation d along
     the axis changes the path by d·(cos φ + 1); a dielectric slab of thickness h adds h·(√ε − 1), so

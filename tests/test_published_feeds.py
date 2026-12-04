@@ -14,16 +14,16 @@ def test_axial_corrugated_matches_spreadsheet_47ghz():
     assert g.mount is None
 
 
-def test_axial_corrugated_in_wizard_list():
-    assert "axial_corrugated" in geometry.FEED_TYPES
-    d = wizard.dish_from_prime(1200, 0.4)
-    c = wizard.recommend(d, 24.048, quick_sim=False)
-    kinds = [x.kind for x in c]
-    assert "axial_corrugated" in kinds
-    best = c[kinds.index("axial_corrugated")]
-    assert 0.75 < best.eta_est < 0.88
-    # out of range: 1296 MHz feeds are not FeedLab's business, and above 76 GHz no corrugated
-    assert "axial_corrugated" not in [x.kind for x in wizard.recommend(d, 122.25, quick_sim=False)]
+def test_wizard_offers_only_lsc_feeds():
+    """FeedLab LSC: the axial corrugated (and every other FeedLab feed) is not in the list or in the wizard."""
+    assert "axial_corrugated" not in geometry.FEED_TYPES and "axial_corrugated" in geometry.RETIRED_FEED_TYPES
+    for f in (1.296, 2.32, 3.4, 5.76):
+        for d in (wizard.dish_from_prime(3000, 0.4), wizard.dish_from_prime(2400, 0.6),
+                  wizard.dish_from_offset_fD(1200, 720, 0.0)):
+            kinds = [x.kind for x in wizard.recommend(d, f, quick_sim=False)]
+            assert kinds and set(kinds) <= {"w2imu", "ve4ma", "chaparral"}, (f, d, kinds)
+    deep = [x.kind for x in wizard.recommend(wizard.dish_from_prime(3000, 0.4), 1.296, quick_sim=False)]
+    assert {"ve4ma", "chaparral"} <= set(deep)
 
 
 def test_axial_corrugated_circular_guide_section_and_base():
@@ -47,7 +47,8 @@ def test_axial_corrugated_circular_guide_section_and_base():
 
 def test_short_title_band_and_no_feedhorn():
     from feedlab import geometry
-    t = geometry.short_title(geometry.FEED_TYPES["w2imu_oe2igl"], 24.048)
+    t = geometry.short_title(geometry.RETIRED_FEED_TYPES["w2imu_oe2igl"], 24.048)
     assert t == "W2IMU Dual-Mode, parametric calculation OE2IGL 24 GHz"
     assert geometry.band_label(10.368) == "10" and geometry.band_label(75.976) == "76"
     assert geometry.band_label(134.928) == "134" and geometry.band_label(5.76) == "5.7"
+    assert geometry.band_label(1.296) == "1.2" and geometry.band_label(2.304) == "2.3" and geometry.band_label(3.4) == "3.4"

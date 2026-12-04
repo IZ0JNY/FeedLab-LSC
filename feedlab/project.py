@@ -21,7 +21,7 @@ AUTO_FILE = "feedlab_project.json"         # the open design, kept up to date fo
 
 INPUT_KEYS = ["f_ghz", "feed_kind", "material", "wall", "base_t", "base_shape", "wr_wg", "mount_cfg", "mount_ui",
               "plate_rf", "fd_design", "ill_mode", "ill_taper", "ill_goal", "outer_mode", "outer_fillet", "lab_scenario",
-              "measurements"]
+              "measurements", "coax_con", "coax_ports"]
 
 
 def _clean(o):
@@ -63,7 +63,9 @@ def build(S, geo, fd_design: float, with_sweep: bool = True) -> dict:
     out = {"format": FORMAT, "schema": SCHEMA, "app_version": __version__,
            "created_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
            "inputs": {**{k: S.get(k) for k in INPUT_KEYS}, "overrides": over,
-                      "dish": {"kind": d.kind, "D_mm": d.D_mm, "fD": d.fD, "f_mm": d.f_mm, "note": d.note},
+                      "dish": {"kind": d.kind, "D_mm": d.D_mm, "fD": d.fD, "f_mm": d.f_mm, "note": d.note,
+                               "surface": d.surface, "mesh_mm": d.mesh_mm, "wire_mm": d.wire_mm, "rms_mm": d.rms_mm,
+                               "block_mm": d.block_mm},
                       "feed_name": i18n.tr(geometry.FEED_TYPES.get(kind, kind)), "scenario": sc_d,
                       "fd_design_used": fd_design}}
     out["geometry"] = {"params": {k: v for k, v in geo.params.items() if isinstance(v, (int, float, str))},
@@ -245,8 +247,35 @@ def _seed_widgets(S) -> None:
             S[f"lab_sc_{w}"] = int(round(sc[f])) if w == "elev" else float(sc[f])
 
 
-class RetiredFeedError(ValueError):
-    """Project file made with a feed type that is no longer in FeedLab's list (geometry.RETIRED_FEED_TYPES)."""
+class ProjectRefused(ValueError):
+    """A project file that FeedLab LSC cannot open; message() says why, in the interface language."""
+
+    def message(self, lang: str | None = None) -> str:       # pragma: no cover - overridden
+        return str(self)
+
+
+class OutOfBandError(ProjectRefused):
+    """Project made for a frequency outside 1.2-6 GHz (a FeedLab 10-134 GHz project)."""
+
+    def __init__(self, f_ghz: float):
+        self.f_ghz = f_ghz
+        super().__init__(self.message())
+
+    def message(self, lang: str | None = None) -> str:
+        from .waveguide import F_MAX_GHZ, F_MIN_GHZ
+        return i18n.tr("Questo progetto è a {f:g} GHz, fuori dalle bande di FeedLab LSC ({a:g}–{b:g} GHz): è un "
+                       "progetto di FeedLab, aprilo con FeedLab.", lang).format(f=self.f_ghz, a=F_MIN_GHZ, b=F_MAX_GHZ)
+
+
+def band_check(f_ghz) -> None:
+    from .waveguide import F_MAX_GHZ, F_MIN_GHZ
+    f = float(f_ghz)
+    if not F_MIN_GHZ - 1e-9 <= f <= F_MAX_GHZ + 1e-9:
+        raise OutOfBandError(f)
+
+
+class RetiredFeedError(ProjectRefused):
+    """Project file made with a feed type that is not in FeedLab LSC's list (geometry.RETIRED_FEED_TYPES)."""
 
     def __init__(self, kind: str):
         from .geometry import RETIRED_FEED_TYPES
@@ -254,7 +283,7 @@ class RetiredFeedError(ValueError):
         super().__init__(self.message())
 
     def message(self, lang: str | None = None) -> str:
-        return i18n.tr("Il feed «{name}» non è più nella lista dei feed di FeedLab: questo progetto non si può "
+        return i18n.tr("Il feed «{name}» non è nella lista dei feed di FeedLab LSC: questo progetto non si può "
                        "aprire. Scegli un altro feed nella scheda Progetto feed.", lang).format(name=i18n.tr(self.name, lang))
 
 
@@ -271,9 +300,11 @@ def apply(S, p: dict) -> None:
     from .wizard import Dish
     i = p["inputs"]
     d = i["dish"]
-    retired_check(i.get("feed_kind"))     # before touching the session: the open design stays as it is
+    band_check(i["f_ghz"])                # before touching the session: the open design stays as it is
+    retired_check(i.get("feed_kind"))
     reset_design(S)
-    S["dish"] = Dish(d["kind"], d["D_mm"], d["fD"], d.get("f_mm"), d.get("note", ""))
+    S["dish"] = Dish(d["kind"], d["D_mm"], d["fD"], d.get("f_mm"), d.get("note", ""), d.get("surface", "solid"),
+                     d.get("mesh_mm"), d.get("wire_mm"), d.get("rms_mm"), d.get("block_mm"))
     S["measurements"] = {}                 # measurements belong to the project being opened
     for k in INPUT_KEYS:
         if i.get(k) is not None:

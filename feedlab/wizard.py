@@ -27,10 +27,45 @@ class Dish:
     fD: float                 # prime f/D, or offset-equivalent f/D seen by the feed
     f_mm: float | None = None
     note: str = ""
+    # FeedLab LSC: the surface of the dish (solid or wire mesh), its accuracy and an optional central obstruction
+    surface: str = "solid"    # "solid" | "mesh"
+    mesh_mm: float | None = None   # mesh opening (side of the square hole)
+    wire_mm: float | None = None   # wire diameter
+    rms_mm: float | None = None    # surface accuracy (Ruze)
+    block_mm: float | None = None  # central obstruction (feed, support): None = the feed's own size
 
     @property
     def opening_deg(self) -> float:
         return 2 * reflector.half_angle_from_fD(self.fD)
+
+    def surface_losses_db(self, f_ghz: float) -> dict:
+        """Ruze and mesh losses at f (negative dB) and the power leaking through the mesh (0-1)."""
+        lam = wavelength_mm(f_ghz)
+        out = {"ruze": reflector.ruze_loss_db(self.rms_mm or 0.0, lam), "mesh": 0.0, "leak": 0.0}
+        if self.surface == "mesh" and self.mesh_mm and self.wire_mm:
+            out["mesh"] = reflector.mesh_loss_db(self.mesh_mm, self.wire_mm, lam)
+            out["leak"] = reflector.mesh_leakage(self.mesh_mm, self.wire_mm, lam)
+        return out
+
+
+# Typical values used when the user does not give them (Ivan: "valori medi"). EME practice on 23-6 cm
+# (UK Microwave Group "Microwave EME", W1GHZ antenna book, VE4MA/OK1DFC/OM6AA stations): prime focus dishes of
+# 2.4-3 m with f/D 0.35-0.45; offset dishes about 1.2 m, mostly on 6 cm; mesh with 1/2" holes is fine on 23 cm,
+# 1/4" on 13 and 9 cm, 1/8" or solid on 6 cm; surface accuracy better than λ/16-λ/32.
+#   band GHz upper limit: prime Ø, offset Ø, f/D, mesh opening, wire Ø, rms
+_DISH_DEFAULTS = [
+    (1.8, dict(D_prime=3000.0, D_offset=1500.0, fD=0.40, mesh_mm=12.7, wire_mm=1.0, rms_mm=3.0)),
+    (2.8, dict(D_prime=2400.0, D_offset=1200.0, fD=0.40, mesh_mm=6.35, wire_mm=0.8, rms_mm=2.0)),
+    (4.5, dict(D_prime=2400.0, D_offset=1200.0, fD=0.40, mesh_mm=6.35, wire_mm=0.8, rms_mm=1.5)),
+    (99.0, dict(D_prime=1800.0, D_offset=1200.0, fD=0.40, mesh_mm=3.2, wire_mm=0.5, rms_mm=1.0)),
+]
+OFFSET_FD_DEFAULT = 0.6                   # f / width, the convention of offset dish makers
+
+
+def dish_defaults(f_ghz: float | None) -> dict:
+    """Typical dish values for the band (see _DISH_DEFAULTS)."""
+    f = f_ghz or 1.296
+    return dict(next(v for lim, v in _DISH_DEFAULTS if f <= lim))
 
 
 def dish_from_prime(D: float, fD: float | None = None, depth: float | None = None) -> Dish:
@@ -117,6 +152,8 @@ def recommend(dish: Dish, f_ghz: float, polarization: str = "linear", priority: 
     cands = []
 
     def add(kind, why, warn=(), **kw):
+        if kind not in geometry.FEED_TYPES:      # FeedLab LSC: only the feeds in its list
+            return
         try:
             geo = geometry.build(kind, f_ghz, fD=fD_feed, **kw) if kind not in geometry.RECT_KINDS else \
                 geometry.build_rect_kind(kind, f_ghz, fD_feed, kw.get("wg", "WR-90"))
@@ -181,7 +218,7 @@ def recommend(dish: Dish, f_ghz: float, polarization: str = "linear", priority: 
         if hi_freq and c.kind in geometry.CHOKE_KINDS:
             c.score -= 0.05
             c.warnings.append("anelli sottili difficili oltre 70 GHz (OE2IGL: cavity feed o Pickett-Potter)")
-        if tools == "sheet" and c.kind not in ("rect_horn", "diagonal_horn", "open_circular", "w2imu"):
+        if tools == "sheet" and c.kind not in ("rect_horn", "diagonal_horn", "open_circular", "w2imu", "ve4ma", "chaparral"):
             c.score -= 0.03
             c.warnings.append("richiede tornio")
         if priority == "gt" and c.kind in ("large_w2imu", "skobelev", "pickett_potter"):

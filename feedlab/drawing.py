@@ -116,7 +116,7 @@ def _title_block(fig, geo, title, material, sheet):
             ("Materiale", material), ("Tolleranze generali", f"±{general_tolerance(geo.f_ghz):g} mm  (Ø interni: precisione λ/100)"),
             ("Tolleranze fori", HOLE_TOLERANCES),
             ("Quote", "mm  —  z = 0 faccia flangia d'ingresso"),
-            ("Data / Foglio", f"{_dt.date.today().isoformat()}  —  {sheet}"), ("Generato da", "FeedLab")]
+            ("Data / Foglio", f"{_dt.date.today().isoformat()}  —  {sheet}"), ("Generato da", "FeedLab LSC")]
     # translate whole texts first, then wrap (a wrapped line would no longer match the translation)
     cells = [(i18n.tr(k), textwrap.wrap(i18n.tr(str(v)), 52) or [""]) for k, v in rows]
     n_lines = sum(len(v) for _, v in cells)
@@ -278,7 +278,8 @@ def drawing_pdf(geo, path: str | Path, material: str = "Ottone CuZn39Pb3 / Al 60
     # Axial Corrugated: sheet 1 = half-section at double scale, sheet 2 = whole section
     views = [True, False] if geo.kind in CORRUGATED_KINDS else [False]
     mnt = getattr(geo, "mount", None)
-    n_sheets = len(views) + (mnt is not None)
+    coax = getattr(geo, "coax_holes", None) or []
+    n_sheets = len(views) + (mnt is not None) + bool(coax)
     with PdfPages(path) as pdf:
       for i_view, half in enumerate(views):
         fig = plt.figure(figsize=(11.69, 8.27))  # A4 landscape
@@ -291,6 +292,8 @@ def drawing_pdf(geo, path: str | Path, material: str = "Ottone CuZn39Pb3 / Al 60
         ax.set_title("Quote di progetto", fontsize=9, loc="left")
         lines = []
         for k, v in geo.params.items():
+            if isinstance(v, bool):
+                continue
             if isinstance(v, (int, float)):
                 unit = "°" if k.endswith("_deg") else ("%" if k.endswith("_pct") else ("" if k in ("rings",) else " mm"))
                 lam = "" if (k.endswith(("_deg", "_pct")) or k == "rings") else f"   ({v / geo.lam:.3f} λ)"
@@ -314,10 +317,81 @@ def drawing_pdf(geo, path: str | Path, material: str = "Ottone CuZn39Pb3 / Al 60
         i18n.translate_figure_mpl(fig)
         pdf.savefig(fig); plt.close(fig)
       if mnt is not None:
-            fig = _flange_sheet(geo, mnt, title, material, f"{n_sheets}/{n_sheets}")
+            fig = _flange_sheet(geo, mnt, title, material, f"{len(views) + 1}/{n_sheets}")
+            i18n.translate_figure_mpl(fig)
+            pdf.savefig(fig); plt.close(fig)
+      if coax:
+            fig = _coax_sheet(geo, title, material, f"{n_sheets}/{n_sheets}")
             i18n.translate_figure_mpl(fig)
             pdf.savefig(fig); plt.close(fig)
     return path
+
+
+def _coax_sheet(geo, title, material, sheet):
+    """FeedLab LSC: drilling of the input guide for the N/SMA connector(s): side view of the input tube with the
+    centre hole and the 4 fixing holes of each connector, quoted from the base, and the hole table."""
+    from matplotlib.patches import Circle, Rectangle
+    from . import i18n
+    from .probe import CONNECTORS
+    T = i18n.tr
+    lau = geo.coax
+    con = CONNECTORS[lau.connector]
+    t = float(geo.params.get("wall", 1.0))
+    z0 = float(geo.params.get("flange_thickness", 0.0))
+    R = geo.r_input + t
+    holes = geo.coax_holes
+    z_top = max(h["z"] for h in holes) + max(con.flange, 0.25 * lau.lam_g)
+    fig = plt.figure(figsize=(11.69, 8.27))
+    ax = fig.add_axes([0.05, 0.12, 0.5, 0.8]); ax.set_aspect("equal"); ax.set_axis_off()
+    ax.set_title(T("Foratura della guida d'ingresso per il connettore {c}").format(c=con.name), fontsize=10, loc="left")
+    # side view of the input tube (axis vertical, z from the outer face of the base)
+    fr = float(geo.params.get("flange_diam", 2 * R)) / 2
+    ax.add_patch(Rectangle((-fr, 0), 2 * fr, z0, fill=True, color="0.85", lw=0.8))
+    ax.plot([-R, -R], [z0, z_top], color="k", lw=1.2)
+    ax.plot([R, R], [z0, z_top], color="k", lw=1.2)
+    ax.plot([0, 0], [-0.05 * z_top, z_top], lw=0.4, ls="-.", color="0.4")
+    for k, h in enumerate(holes, 1):
+        # the first connector faces the viewer; the second (90° around the tube) is seen from the side
+        if h["angle_deg"] == 0:
+            ax.add_patch(Rectangle((-con.flange / 2, h["z"] - con.flange / 2), con.flange, con.flange, fill=False,
+                                   lw=0.6, ls="--", color="0.45"))
+            ax.add_patch(Circle((0, h["z"]), h["centre_diam"] / 2, fill=False, lw=1.0, color="tab:red"))
+            for u, v in h["fix"]:
+                ax.add_patch(Circle((u, h["z"] + v), h["tap_drill"] / 2, fill=False, lw=0.8, color="tab:blue"))
+        else:
+            ax.plot([R, R + 0.6 * con.flange], [h["z"], h["z"]], color="tab:red", lw=1.0)
+            ax.plot([R, R], [h["z"] - con.flange / 2, h["z"] + con.flange / 2], color="0.45", lw=3, alpha=0.5)
+        _dim_v(ax, -R - 0.25 * R - 6 * k, 0, h["z"], f"{h['z']:.1f}")
+        ax.text(R + 0.7 * con.flange, h["z"], T("connettore {n}").format(n=k) + f" ({h['angle_deg']:.0f}°)",
+                va="center", fontsize=7)
+    ax.set_xlim(-R * 1.6 - 20, R * 1.6 + con.flange + 30)
+    ax.set_ylim(-0.08 * z_top, z_top * 1.02)
+    ax2 = fig.add_axes([0.6, 0.12, 0.38, 0.8]); ax2.set_axis_off()
+    lines = [T("FORI PER IL CONNETTORE {c}").format(c=con.name), ""]
+    for k, h in enumerate(holes, 1):
+        lines.append(T("Connettore {n}: quota {z:.1f} mm dalla base, {a:.0f}° attorno al tubo").format(
+            n=k, z=h["z"], a=h["angle_deg"]))
+    lines += ["",
+              T("Foro centrale: Ø {d:.1f} mm (passa il PTFE)").format(d=con.ptfe_diam),
+              T("4 fori di fissaggio: interasse {s:.2f} mm, {sc} (preforo Ø {td:.2f} mm, poi maschio)").format(
+                  s=con.spacing, sc=con.screw, td=con.tap_drill),
+              T("oppure passanti Ø {d:.1f} mm con dado all'interno").format(d=con.fix_hole),
+              T("Flangia del connettore: {f:.1f} × {f:.1f} mm").format(f=con.flange), "",
+              T("Sonda: lunghezza {l:.1f} mm dalla parete interna, Ø {d:.1f} mm (da rifinire per il minimo S11)").format(
+                  l=lau.probe_len, d=lau.probe_diam),
+              T("Distanza dalla faccia interna del fondo: {z} (λg = {lg:.1f} mm)").format(
+                  z=" / ".join(f"{z:.1f} mm" for z in lau.probe_z), lg=lau.lam_g),
+              T("Piastra di fondo (backshort): Ø {d:.1f} mm, spessore {t:.1f} mm").format(d=2 * fr, t=z0),
+              T("Sviluppo della lamiera del tubo d'ingresso: {l:.1f} mm (π × (Ø int. + spessore))").format(
+                  l=lau.sheet_length if abs(lau.wall - t) < 1e-9 else 3.141592653589793 * (lau.guide_diam + t)), ""]
+    lines.append(T("Quote dai disegni dei costruttori del connettore: controllare il datasheet del modello "
+                   "acquistato prima di forare."))
+    out = []
+    for ln in lines:                             # wrap to the column width (already translated)
+        out += textwrap.wrap(ln, 60, subsequent_indent="  ") or [""]
+    ax2.text(0, 1, "\n".join(out), va="top", family="monospace", fontsize=7.5)
+    _title_block(fig, geo, title, material, sheet)
+    return fig
 
 
 def _flange_sheet(geo, mnt, title, material, sheet="2/2"):
