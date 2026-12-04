@@ -848,7 +848,7 @@ def build(kind: str, f_ghz: float, *, fD: float | None = None, opening_deg: floa
         dep = kw.get("ring_depth", des.dims_mm["ring_depth"])
         back = kw.get("ring_setback", des.dims_mm["ring_setback"])
         L = kw.get("length", _input_len(f_ghz, d) * 1.5)
-        tr = kw.get("ring_wall", t if kind == "ve4ma" else max(0.3, 0.03 * lam))
+        tr = kw.get("ring_wall", t if kind in ("ve4ma", "kb2sa") else max(0.3, 0.03 * lam))
         prof = [(0.0, d / 2), (L, d / 2)]
         z_open = L - back
         r0 = d / 2 + t
