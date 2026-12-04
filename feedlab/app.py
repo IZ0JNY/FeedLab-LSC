@@ -903,7 +903,7 @@ with st.sidebar:
     if S.f_ghz:
         S["overrides_f"] = S.f_ghz
     if S.f_ghz:
-        st.metric("λ", f"{wavelength_mm(S.f_ghz):.3f} mm")
+        st.metric("λ", f"{wavelength_mm(S.f_ghz) / 10:.0f} cm")
     if S.dish:
         d = S.dish
         st.markdown(f"**Parabola:** {'offset' if d.kind == 'offset' else i18n.tr('primo fuoco')} · D {d.D_mm:.0f} mm · "
