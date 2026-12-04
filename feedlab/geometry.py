@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from . import horns
-from .waveguide import wavelength_mm
+from .waveguide import F_MAX_GHZ as F_LSC_MAX, wavelength_mm
 
 DEG = math.pi / 180.0
 
@@ -453,7 +453,7 @@ def _finish(kind, f, params, profile, t, extra_polys=None, notes=None, design=No
     # FeedLab LSC: coaxial probe input. The base is the backshort plate (sheet), the input guide is long enough
     # for the probe(s) λg/4 (and 3λg/4) from it plus λg/2 of plain guide before the horn
     launcher = None
-    if flange and mnt is None and COAX.get("connector") and f <= 6.5:
+    if flange and mnt is None and COAX.get("connector") and f <= F_LSC_MAX + 0.1:
         from . import probe as _probe
         con = None if COAX["connector"] == "auto" else COAX["connector"]
         launcher = _probe.design(f, 2 * profile[0][1], con, int(COAX.get("ports") or 1), wall=t,
@@ -744,8 +744,8 @@ def _input_len(f, d_in):
 
 def wall_default(f):
     """FeedLab LSC: wall of rolled sheet or commercial tube, not machined metal (0.06 λ would be 14 mm on 23 cm).
-    Usual aluminium/brass/copper sheet: 2 mm on 23 cm, 1.5 mm on 13 and 9 cm, 1 mm on 6 cm."""
-    if f > 6.5:                            # outside FeedLab LSC (old FeedLab projects, tests): machined wall
+    Usual aluminium/brass/copper sheet: 2 mm on 23 cm, 1.5 mm on 13 and 9 cm, 1 mm on 6 cm and up to 9.5 GHz."""
+    if f > F_LSC_MAX + 0.1:                # outside FeedLab LSC (old FeedLab projects, tests): machined wall
         return round(max(2.0, 0.06 * wavelength_mm(f)), 2)
     return 2.0 if f < 1.8 else 1.5 if f < 4.5 else 1.0
 

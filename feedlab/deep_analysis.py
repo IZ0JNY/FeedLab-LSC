@@ -129,6 +129,7 @@ class DeepResult:
     mesh: dict = field(default_factory=dict)
     timing: dict = field(default_factory=dict)
     path: str = ""
+    s21: np.ndarray | None = None      # two probes: wave out of the other port's load (FeedLab LSC)
 
     @property
     def f0(self) -> float:
@@ -168,7 +169,8 @@ def load(path: str | Path) -> DeepResult:
                      _cplx(x, "Ep"), float(x.get("Prad", np.nan)), float(x.get("Pacc", np.nan)),
                      float(x.get("Dmax_dbi", np.nan)))
     return DeepResult(d.get("meta", {}), freq, s11, zin, pacc, ffs, sph, d.get("config", {}), d.get("geometry", {}),
-                      d.get("mesh", {}), d.get("timing", {}), str(path))
+                      d.get("mesh", {}), d.get("timing", {}), str(path),
+                      _cplx(d, "s21") if "s21_re" in d else None)
 
 
 # ------------------------------------------------------------------ metrics

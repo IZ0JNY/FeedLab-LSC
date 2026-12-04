@@ -1,4 +1,4 @@
-"""Waveguide helpers: cutoff, guide wavelength, standard sizes (FeedLab LSC: 1.2-6 GHz)."""
+"""Waveguide helpers: cutoff, guide wavelength, standard sizes (FeedLab LSC: 1.2-9.5 GHz)."""
 from __future__ import annotations
 
 import math
@@ -71,7 +71,8 @@ RECT_WG = {w.name: w for w in [
 HAM_BANDS_GHZ = {
     "23 cm": 1.296, "13 cm": 2.320, "13 cm, USA": 2.304, "9 cm": 3.400, "6 cm": 5.760,
 }
-F_MIN_GHZ, F_MAX_GHZ = 1.2, 6.0           # free frequency entry (Ivan: 1.2-6 GHz)
+F_MIN_GHZ, F_MAX_GHZ = 1.2, 9.5           # free frequency entry (Ivan: 1.2-6 GHz, then up to 9.5 GHz on 4/12/2026,
+                                          # for non-standard frequencies such as 8400 MHz)
 
 
 def suggest_rect_wg(f_ghz: float) -> list[str]:

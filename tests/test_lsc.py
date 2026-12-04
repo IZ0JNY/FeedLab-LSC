@@ -12,7 +12,7 @@ BANDS = [1.296, 2.32, 2.304, 3.4, 5.76]
 
 def test_bands_and_free_range():
     assert sorted(HAM_BANDS_GHZ.values()) == sorted(BANDS)
-    assert (F_MIN_GHZ, F_MAX_GHZ) == (1.2, 6.0)
+    assert (F_MIN_GHZ, F_MAX_GHZ) == (1.2, 9.5)
     assert set(geometry.FEED_TYPES) == {"w2imu", "ve4ma", "chaparral", "kb2sa"}
 
 
@@ -232,3 +232,13 @@ def test_choke_sweep_parameters_for_openems(kind):
         v = float(g.params[explore.PARAM_FROM_GEOM[k]])
         g2 = geometry.build(kind, 1.296, fD=0.35, **{k: v * 1.1})
         assert abs(float(g2.params[explore.PARAM_FROM_GEOM[k]]) - v * 1.1) < 1e-6
+
+
+@pytest.mark.parametrize("kind,fD", [("w2imu", 0.6), ("ve4ma", 0.4), ("chaparral", 0.35), ("kb2sa", 0.35)])
+@pytest.mark.parametrize("f", [7.5, 8.4, 9.5])
+def test_free_frequency_up_to_9500_mhz(kind, fD, f):
+    """Ivan 4/12/2026: any frequency up to 9.5 GHz (e.g. 8400 MHz), still sheet metal and coaxial output."""
+    assert F_MIN_GHZ <= f <= F_MAX_GHZ
+    g = geometry.build(kind, f, fD=fD)
+    assert g.params["wall"] == geometry.wall_default(f) == 1.0
+    assert g.coax is not None and g.coax.connector == "SMA"

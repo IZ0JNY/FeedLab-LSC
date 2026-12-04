@@ -74,6 +74,12 @@ class DeepConfig:
                                           # the time step); 0.2 cell at 100 c/λ = λ/500, 0 = exact lines
     plate: dict = field(default_factory=dict)   # λ/4 matching plate + WR input guide (plate_payload); empty = the
                                           # feed alone, fed by its circular guide (TE11 port)
+    dish: dict = field(default_factory=dict)    # FeedLab LSC: feed + prime-focus dish in one model (dish_payload);
+                                          # empty = the feed alone
+    excite_port: int = 1                  # coaxial feed with two probes: the probe that is fed (the other one ends
+                                          # on 50 Ω). Two runs (1 and 2) give the whole S matrix and circular polarisation
+    sphere_theta: list = field(default_factory=list)   # explicit θ of the sphere (dish: fine around the beam)
+    sphere_phi_step: float = 0.0          # φ step of the sphere (0 = sphere_step)
     openems_root: str = ""                # filled in by openems_local when known
     label: str = ""
 
@@ -126,6 +132,43 @@ def plate_payload(p) -> dict:
             "body_t": float(p.body_t) if (p.body_t or 0) > p.thickness + 0.01 else float(p.thickness),
             "circ_diam": float(p.circ_diam), "outer": float(p.outer), "shape": p.shape,
             "flange_t": WR_FLANGE_T}
+
+
+def dish_payload(geo: FeedGeometry, D_mm: float, fD: float, focus_mm: float, struts_n: int = 0,
+                 strut_w_mm: float = 0.0, strut_mat: str = "none", strut_angle0: float = 45.0) -> dict:
+    """FeedLab LSC: a solid prime-focus paraboloid in front of the feed, for the feed + dish model (Bill KB2SA: the
+    interaction between dish and feed changes gain, S12, axial ratio and pattern, and the feed-alone analysis with
+    the dish added afterwards does not see it).
+
+    focus_mm: position of the dish focus from the feed aperture plane (+ = in front of the aperture, − = inside the
+    feed), as in the «Feed position» analysis. Struts (metal = PEC, fiberglass = εr 4.5) go from the rim to the side
+    of the feed, at strut_angle0 + k·360/n degrees from the x axis (probe 1)."""
+    f_mm = float(fD) * float(D_mm)
+    out = {"kind": "prime", "D": float(D_mm), "f": f_mm, "fD": float(fD), "focus_mm": float(focus_mm),
+           "z_focus": float(geo.z_aperture) + float(focus_mm), "struts": {}}
+    if int(struts_n or 0) > 0 and float(strut_w_mm or 0) > 0 and strut_mat in ("metal", "fiberglass"):
+        out["struts"] = {"n": int(struts_n), "w": float(strut_w_mm), "mat": strut_mat, "angle0": float(strut_angle0),
+                         "r_feed": float(geo.outer_radius) + 0.5 * float(strut_w_mm),
+                         "z_feed": 0.5 * float(geo.z_aperture)}
+    return out
+
+
+# settings of a feed + dish run. Far field: the beam is a few degrees wide, the sphere feeds the G/T vs elevation.
+# Mesh: lines closer than half a feed cell are merged (0.2 for the feed alone): the smallest cell sets the time step,
+# and the echoes between dish and feed make the run several times longer than the feed alone (100 cells/λ at 23 cm:
+# 0.5 cell = 1.1 mm, still below the probe Ø and the gap of the coaxial port)
+DISH_FF = dict(sphere=True, sphere_step=0.5, sphere_phi_step=2.0, theta_step=0.25,
+               phi_cuts=[0.0, 45.0, 90.0, 135.0, 180.0, 225.0, 270.0, 315.0], min_cell_frac=0.5)
+
+
+def dish_geometry(d: dict, t: float, n: int = 241) -> dict:
+    """Paraboloid shell (r, z) in feed coordinates: reflecting surface z = z_v − r²/4f, thickness t behind it (+z)."""
+    R, f = 0.5 * d["D"], d["f"]
+    z_v = d["z_focus"] + f
+    r = np.linspace(0.0, R, n)
+    zs = z_v - r ** 2 / (4 * f)
+    return {"r": r, "z": zs, "z_vertex": z_v, "z_rim": float(zs[-1]),
+            "poly": [list(r) + list(r[::-1]), list(zs) + list(zs[::-1] + t)]}
 
 
 WR_FLANGE_T = 5.0       # mm, flange of the WR guide behind the plate (same outline as the plate): it closes the
@@ -205,16 +248,23 @@ def mesh_estimate(geo: FeedGeometry, cfg: DeepConfig) -> dict:
         return fine_len / res + 2 * n_grade + max(0.0, air_len - 2 * grade_len) / res_air + 16
     nxy = _n(2 * r_max, 2 * pad)
     nz = _n(geo.z_aperture + t_pl, pad - z_back - t_pl)
+    dsh = c.dish or {}
+    if dsh:                                   # the dish: air cells out to the rim and up to the vertex
+        z_v = dsh["z_focus"] + dsh["f"]
+        nxy = _n(2 * r_max, max(0.0, dsh["D"] - 2 * r_max) + 2 * pad)
+        nz = _n(geo.z_aperture, max(0.0, z_v - geo.z_aperture) + 2 * res_air + pad - z_back)
     cells = nxy * nxy * nz / effective_symmetry(geo, c.symmetry)
     # Courant step of a uniform mesh, and the ~ pulse length + ringing: empirical 8-30k steps for feeds
     dt = res * 1e-3 / (C0 * 3 ** 0.5)
     bw = (c.f_hi - c.f_lo) * 1e9
     # Gaussian pulse (~18/(2*pi*fc) long) plus the ringing of the feed down to the end criterion
     ts = min(c.nr_ts, int(3.0 * (18.0 / (2 * 3.14159 * 0.5 * bw * dt)) + 60 * (geo.z_aperture + 2 * pad) / res))
+    if dsh:                                   # echoes between dish and feed: a few more round trips of 2f
+        ts = min(c.nr_ts, ts + int(8 * 2 * dsh["f"] * 1e-3 / (C0 * dt)))
     speed_mcs = 100.0                      # typical desktop CPU, MCells/s (openEMS prints the real one)
     t_s = cells * ts / (speed_mcs * 1e6)
     return {"cells": int(cells), "nx": int(nxy), "nz": int(nz), "res_mm": res, "timesteps_est": int(ts),
-            "ram_mb": cells * 90 / 1e6 + 150, "time_min": t_s / 60.0}
+            "ram_mb": cells * 90 / 1e6 + 150, "time_min": t_s / 60.0, "res_air_mm": res_air}
 
 
 def make_deep_script(geo: FeedGeometry, out_dir: str | Path, cfg: DeepConfig | None = None,
@@ -285,6 +335,7 @@ _TEMPLATE = r'''# -*- coding: utf-8 -*-
 Run:      python -u @@NAME@@            (openEMS >= 0.0.36 with its Python bindings)
 Preview:  python @@NAME@@ --preview     (opens the model in AppCSXCAD, no simulation)
 Post:     python @@NAME@@ --post        (only port + far field again from sim_data, after a full run)
+Probe 2:  python @@NAME@@ --port 2      (two probes: feed probe 2 instead of probe 1)
 Output:   results.json (load it in FeedLab, tab "Full-wave openEMS"), status.json, sim_data/
 """
 import os, sys, json, time, traceback
@@ -377,6 +428,9 @@ def build(sim_path):
     # the +x axis (TE11 polarised along x), probe 2 (dual/CP) on the +y axis, each fed through the wall by a 50 Ω
     # lumped port across the coaxial aperture. The model is always full (see effective_symmetry)
     CX = G.get("coax") or {}
+    loads = []
+    EXC = min(max(int(C.get("excite_port") or 1), 1), len((CX or {}).get("probe_z") or [0])) - 1
+    C["excite_port"] = EXC + 1
     xy_cx, z_cx = [], []
     if CX:
         BS_T, LP, RW, GAP = float(CX["backshort_t"]), float(CX["probe_len"]), 0.5 * float(CX["rod_diam"]), float(CX["gap"])
@@ -394,12 +448,30 @@ def build(sim_path):
         xy_pl = [0.5 * WA, 0.5 * WB, 0.5 * WA + w_in, 0.5 * WB + w_in, 0.5 * float(PL["a"]), 0.5 * float(PL["b"]),
                  0.5 * float(PL["outer"])] + ([0.5 * float(PL["circ_diam"])] if T_PL - T_AP > 1e-6 else [])
         z_pl = [-T_PL, -(T_PL - T_AP), -T_PL - FL_T]
-    xy = sorted(set([-R_MAX - pad, R_MAX + pad, 0.0]
+    # FeedLab LSC: feed + dish. A solid paraboloid (thickness 2 air cells, so the staircase never leaks) in front of
+    # the feed, its focus at DSH["z_focus"]; the air mesh runs out to the rim and up to the vertex. The main beam points
+    # to -z (theta = 180 deg in the far field of this script)
+    DSH = C.get("dish") or {}
+    R_END, Z_END, xy_d, z_d = R_MAX + pad, Z_AP + pad, [], []
+    if DSH:
+        T_D = 2.0 * res_air
+        R_D, F_D = 0.5 * float(DSH["D"]), float(DSH["f"])
+        Z_V = float(DSH["z_focus"]) + F_D
+        r_d = np.linspace(0.0, R_D, 241)
+        z_s = Z_V - r_d ** 2 / (4 * F_D)
+        DISH_POLY = [list(r_d) + list(r_d[::-1]), list(z_s) + list(z_s[::-1] + T_D)]
+        R_END = max(R_END, R_D + pad)
+        Z_END = max(Z_END, Z_V + T_D + pad)
+        xy_d = [R_D]
+        z_d = [float(z_s[-1]), Z_V, Z_V + T_D]
+        C["dish_thickness_mm"] = T_D
+    xy = sorted(set([-R_END, R_END, 0.0]
                     + ([] if PL else [-R_IN, R_IN, -(R_IN + w_in), R_IN + w_in])
                     + [s * (float(r) + dr) for p in POLYS for r in p[0] for s in (1, -1)
                        for dr in ((0.0, THICK) if THICK > 0 else (0.0,))]
                     + [s * v for v in xy_pl for s in (1, -1)]
-                    + [s * v for v in xy_cx for s in (1, -1)]))
+                    + [s * v for v in xy_cx for s in (1, -1)]
+                    + [s * v for v in xy_d for s in (1, -1)]))
     dmin = float(C.get("min_cell_frac") or 0.0) * res
 
     def merge(lines, keep=()):
@@ -436,13 +508,13 @@ def build(sim_path):
 
     m_f = 2 * res
     GR = float(C.get("grading") or 1.4)
-    half = graded([v for v in xy if v >= 0], 0.0, R_MAX + m_f, (0.0, R_MAX + pad),
+    half = graded([v for v in xy if v >= 0], 0.0, R_MAX + m_f, (0.0, R_END),
                   keep=(0.0,) + ((0.5 * WA, 0.5 * WB) if PL else (R_IN,)))
     full = sorted(set([-v for v in half] + list(half)))       # mirror of the half mesh: identical cells either way
     mesh.SetLines("x", half if SYM else full)
     mesh.SetLines("y", half if SYM_Y else full)
     zg = sorted(set([float(z) for p in POLYS for z in p[1]] + z_pl + z_cx))
-    zl = graded(zg + [z_back, Z_AP + pad], min(zg) - m_f, Z_AP + m_f, (z_back, Z_AP + pad), keep=(z_back,))
+    zl = graded(zg + [z_back, Z_END] + z_d, min(zg) - m_f, Z_AP + m_f, (z_back, Z_END), keep=(z_back,))
     mesh.SetLines("z", zl)
     x_lines, y_lines, z_lines = mesh.GetLines("x"), mesh.GetLines("y"), mesh.GetLines("z")
 
@@ -495,6 +567,22 @@ def build(sim_path):
                                                   [z_[i], z_[j], z_[j], z_[i]]]), norm_dir="x", elevation=0,
                                  rot_axis="z", angle=[0, 2 * np.pi], priority=10)
 
+    if DSH:
+        CSX.AddMetal("dish").AddRotPoly(points=np.array(DISH_POLY), norm_dir="x", elevation=0, rot_axis="z",
+                                        angle=[0, 2 * np.pi], priority=10)
+        stc = DSH.get("struts") or {}
+        if stc:
+            # struts from the rim (just inside, on the dish) to the side of the feed; round section of the given width
+            prop = (CSX.AddMetal("struts") if stc["mat"] == "metal"
+                    else CSX.AddMaterial("struts", epsilon=4.5, kappa=2 * np.pi * f0 * 8.854e-12 * 4.5 * 0.015))
+            r_rim = R_D - 0.5 * stc["w"]
+            z_rim = Z_V - r_rim ** 2 / (4 * F_D) + 0.5 * T_D
+            for k in range(int(stc["n"])):
+                a = np.radians(stc["angle0"] + 360.0 * k / int(stc["n"]))
+                prop.AddCylinder([r_rim * np.cos(a), r_rim * np.sin(a), z_rim],
+                                 [stc["r_feed"] * np.cos(a), stc["r_feed"] * np.sin(a), stc["z_feed"]],
+                                 0.5 * stc["w"], priority=9)
+
     if PL:
         # WR port: openEMS puts the port's 'a' along x and 'b' along y, so the WR TE10 polarised along x (broad
         # wall WA along y) is the port's TE01 with a = WB, b = WA. The mode is referred to the corner of the whole
@@ -509,16 +597,15 @@ def build(sim_path):
         # 50 Ω lumped port across the coaxial aperture (wall -> probe), probe 1; probe 2 ends on a matched 50 Ω load
         # (the hybrid or the other receiver)
         z0 = float(CX.get("z0_ohm") or 50.0)
-        loads = []
         for k, (z, ang) in enumerate(zip(CX["probe_z"], CX["angles"])):
             ux, uy = np.cos(np.radians(ang)), np.sin(np.radians(ang))
             a = [ux * (R_IN - GAP) - abs(uy) * RW, uy * (R_IN - GAP) - abs(ux) * RW, z - RW]
             b = [ux * R_IN + abs(uy) * RW, uy * R_IN + abs(ux) * RW, z + RW]
             p_dir = "x" if abs(ux) > 0.5 else "y"
-            pr = FDTD.AddLumpedPort(k + 1, z0, a, b, p_dir, excite=1.0 if k == 0 else 0,
+            pr = FDTD.AddLumpedPort(k + 1, z0, a, b, p_dir, excite=1.0 if k == EXC else 0,
                                     priority=20)
             loads.append(pr)
-        port = loads[0]
+        port = loads[EXC]
     else:
         start = [0.0 if SYM else -R_IN, 0.0 if SYM_Y else -R_IN, z_lines[10]]
         stop = [R_IN, R_IN, z_lines[10] + 0.25 * lam0]
@@ -533,7 +620,10 @@ def build(sim_path):
         nf2ff = FDTD.CreateNF2FFBox("nf2ff", nf_start, nf_stop, directions=[0, 1, 0 if SYM_Y else 1, 1, 0, 1],
                                     mirror=[1, 0, 2 if SYM_Y else 0, 0, 0, 0])
     else:                                       # the z-min face is open behind a backshort (coax), not a guide
-        nf2ff = FDTD.CreateNF2FFBox("nf2ff", nf_start, nf_stop, directions=[1, 1, 1, 1, 1 if CX else 0, 1])
+        # with the dish the box is large: record the far-field frequencies only (a broadband time dump would need
+        # several GB of disk)
+        nf2ff = FDTD.CreateNF2FFBox("nf2ff", nf_start, nf_stop, directions=[1, 1, 1, 1, 1 if CX else 0, 1],
+                                    **({"frequency": [f * 1e9 for f in C["ff_freqs"]]} if DSH else {}))
 
     if C.get("dump_fields"):
         try:
@@ -544,7 +634,8 @@ def build(sim_path):
 
     info = dict(nx=len(x_lines), ny=len(y_lines), nz=len(z_lines),
                 cells=len(x_lines) * len(y_lines) * len(z_lines), res_mm=res)
-    return dict(FDTD=FDTD, CSX=CSX, port=port, nf2ff=nf2ff, unit=unit, info=info, Z_AP=Z_AP)
+    return dict(FDTD=FDTD, CSX=CSX, port=port, nf2ff=nf2ff, unit=unit, info=info, Z_AP=Z_AP, loads=loads,
+                Z_REF=float(DSH["z_focus"]) if DSH else Z_AP)
 
 
 def preview():
@@ -610,8 +701,14 @@ def main(post_only=False):
         zin = np.full_like(s11, np.nan)
     pacc = 0.5 * np.real(port.uf_tot * np.conj(port.if_tot))       # accepted power (incident - reflected)
     pacc = int(C.get("symmetry_used") or C.get("symmetry") or 1) * pacc     # the port sees 1/2 or 1/4 of the guide
+    # two probes: the wave that comes out of the other port (its 50 ohm load) = coupling S21 (isolation = -|S21|)
+    s_other = None
+    others = [p for p in m.get("loads") or [] if p is not port]
+    if others:
+        others[0].CalcPort(sim_path, freq)
+        s_other = others[0].uf_ref / port.uf_inc
 
-    center = [0, 0, m["Z_AP"] * unit]
+    center = [0, 0, m["Z_REF"] * unit]
     theta = np.arange(0.0, 180.0 + C["theta_step"] / 2, C["theta_step"])
     phis = np.array(C["phi_cuts"], float)
     ffreqs = [f * 1e9 for f in C["ff_freqs"]]
@@ -629,8 +726,8 @@ def main(post_only=False):
     if C.get("sphere"):
         status("nf2ff", part="sphere")
         st = float(C["sphere_step"])
-        th_s = np.arange(0.0, 180.0 + st / 2, st)
-        ph_s = np.arange(0.0, 360.0, st)
+        th_s = np.array(C.get("sphere_theta") or np.arange(0.0, 180.0 + st / 2, st), float)
+        ph_s = np.arange(0.0, 360.0, float(C.get("sphere_phi_step") or st))
         rs = nf2ff.CalcNF2FF(sim_path, f0, th_s, ph_s, center=center, outfile="nf2ff_sphere.h5",
                                 read_cached=False)
         Et, Ep = np.asarray(rs.E_theta[0]), np.asarray(rs.E_phi[0])
@@ -645,7 +742,8 @@ def main(post_only=False):
                timing=dict(fdtd_s=t_fdtd, total_s=time.time() - T_START, post_only=bool(post_only)),
                freq_ghz=_l(freq / 1e9), s11_re=_l(s11.real), s11_im=_l(s11.imag),
                zin_re=_l(np.real(zin)), zin_im=_l(np.imag(zin)), pacc=_l(pacc),
-               ff=ff, sphere=sphere, phase_ref="aperture plane z = Z_AP",
+               ff=ff, sphere=sphere, phase_ref=("dish focus" if C.get("dish") else "aperture plane z = Z_AP"),
+               **({"s21_re": _l(s_other.real), "s21_im": _l(s_other.imag)} if s_other is not None else {}),
                # v1-compatible keys (cuts at f0)
                theta=ff[i0]["theta"], phis=ff[i0]["phis"], Et_re=ff[i0]["Et_re"], Et_im=ff[i0]["Et_im"],
                Ep_re=ff[i0]["Ep_re"], Ep_im=ff[i0]["Ep_im"],
@@ -664,6 +762,8 @@ if __name__ == "__main__":
         if "--preview" in sys.argv:
             preview()
         else:
+            if "--port" in sys.argv:            # two probes: feed the other one (CP needs one run per probe)
+                C["excite_port"] = int(sys.argv[sys.argv.index("--port") + 1])
             main(post_only="--post" in sys.argv)
     except BaseException as e:
         status("error", error="%s: %s" % (type(e).__name__, e), trace=traceback.format_exc()[-4000:])
