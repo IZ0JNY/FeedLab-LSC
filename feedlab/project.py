@@ -21,7 +21,8 @@ AUTO_FILE = "feedlab_project.json"         # the open design, kept up to date fo
 
 INPUT_KEYS = ["f_ghz", "feed_kind", "material", "wall", "base_t", "base_shape", "wr_wg", "mount_cfg", "mount_ui",
               "plate_rf", "fd_design", "ill_mode", "ill_taper", "ill_goal", "outer_mode", "outer_fillet", "lab_scenario",
-              "measurements", "coax_con", "coax_ports"]
+              "measurements", "coax_con", "coax_ports", "coax_flange",
+              "coax_custom"]
 
 
 def _clean(o):
@@ -204,7 +205,7 @@ def load_auto() -> dict | None:
 DESIGN_KEYS = ("wall_in", "base_t_in", "mount_sys", "base_shape_band", "base_prev", "band_sel", "f_other",
                "material_sel", "dish_src", "dish_maker", "cands", "fullwave", "ill_info", "opt",
                "pdf", "step", "stl", "plate_pdf", "plate_step", "cmp_cur_data", "cmp_cur_sig")
-DESIGN_PREFIXES = ("in_", "adv_", "mount_scheme_", "lab_", "meas_", "wr_wg_", "dish_model_", "plate_w_")
+DESIGN_PREFIXES = ("in_", "adv_", "mount_scheme_", "lab_", "meas_", "wr_wg_", "dish_model_", "plate_w_", "coax_cu_")
 
 
 def reset_design(S) -> None:
@@ -217,6 +218,8 @@ def reset_design(S) -> None:
 def _seed_widgets(S) -> None:
     """Put the restored mounting, plate and laboratory settings back in their widgets, so the tabs show
     (and keep) the values of the project just opened instead of their defaults."""
+    for k, v in (S.get("coax_custom") or {}).items():          # connector flange measured by the user
+        S[f"coax_cu_{k}"] = v
     mu = S.get("mount_ui") or {}
     wg = S.get("wr_wg")
     if mu.get("system"):

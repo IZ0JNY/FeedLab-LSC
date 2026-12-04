@@ -932,7 +932,13 @@ with st.sidebar:
     geometry.MOUNT.update({"wg": None, "system": "metric", "pol": "V", "plate_screw": None, "plate_t": None},
                           **(S.get("mount_cfg") or {}))
     # FeedLab LSC: coaxial probe input, chosen in the «Ingresso coassiale» tab (connector N/SMA, 1 or 2 probes)
-    geometry.COAX.update(connector=S.get("coax_con") or "auto", ports=int(S.get("coax_ports") or 1))
+    if S.get("coax_flange") == "custom":
+        S["coax_custom"] = {k: S[f"coax_cu_{k}"] for k in ("flange", "spacing", "fix_hole", "tap_drill", "screw")
+                            if S.get(f"coax_cu_{k}") is not None} or S.get("coax_custom")
+    else:
+        S["coax_custom"] = None
+    geometry.COAX.update(connector=S.get("coax_con") or "auto", ports=int(S.get("coax_ports") or 1),
+                         flange=S.get("coax_flange"), custom=S.get("coax_custom"))
     # base of the feed: round disc or square like the waveguide flange (WR-90, WR-75, WR-42… have square flanges)
     from feedlab import flanges as _fl
     from feedlab.waveguide import suggest_rect_wg as _sug
@@ -1065,7 +1071,7 @@ def _project_snapshot():
     """Plain copy of what the project file needs (the build runs in a background thread)."""
     keys = ["f_ghz", "dish", "feed_kind", "material", "overrides", "wall", "base_t", "base_shape", "wr_wg", "mount_cfg",
             "mount_ui", "plate_rf", "fd_design", "ill_mode", "ill_taper", "ill_goal", "outer_mode", "outer_fillet",
-            "lab_scenario", "measurements", "coax_con", "coax_ports"]
+            "lab_scenario", "measurements", "coax_con", "coax_ports", "coax_flange", "coax_custom"]
     return {k: S.get(k) for k in keys}
 
 
@@ -1652,8 +1658,9 @@ def _sim_export_section(geo, fname):
     if not _sim_export.supported(geo):
         st.info("Gli script per i simulatori coprono i feed a simmetria di rotazione (non le trombe rettangolari e diagonali).")
         return
-    st.caption("Per chi ha openEMS o CST Studio Suite: il feed progettato, con porta guida d'onda TE11, contorni "
-               "aperti e monitor del campo lontano, pronto da simulare. Ogni ZIP contiene le istruzioni (LEGGIMI).")
+    st.caption("Per chi ha openEMS o CST Studio Suite: il feed progettato, con contorni aperti e monitor del campo "
+               "lontano, pronto da simulare. openEMS: ingresso coassiale (sonda, piastra di fondo e porta da 50 Ω); "
+               "CST: porta guida d'onda TE11 nella guida d'ingresso. Ogni ZIP contiene le istruzioni (LEGGIMI).")
     c = st.columns(3, vertical_alignment="bottom")
     bw = c[0].slider("Banda ± %", 2, 25, 10, key="simx_bw")
     cells = c[1].select_slider("Celle per λ", openems_sim.CELL_PRESETS, openems_sim.suggested_cells(S.f_ghz),
@@ -2258,10 +2265,31 @@ with tabs[6], contextlib.suppress(_Skip):
              format_func=lambda n: {1: i18n.tr("1 sonda (polarizzazione lineare)"),
                                     2: i18n.tr("2 sonde a 90° (doppia lineare, o circolare con ibrido 90°)")}[n])
     lau = getattr(geo, "coax", None)
+    if lau is not None:
+        # flange variants differ between makers (Ivan): the listed ones, or the measures of the user's connector
+        _fls = list(_probe.FLANGES[lau.connector]) + [_probe.CUSTOM]
+        if S.get("coax_flange") not in _fls:
+            S["coax_flange"] = _fls[0]
+        _fmt = {k: f"{v.flange:g} mm · {v.makers}" for k, v in _probe.FLANGES[lau.connector].items()}
+        _fmt[_probe.CUSTOM] = i18n.tr("Altra: inserisco le quote del mio connettore")
+        st.radio("Flangia del connettore", _fls, key="coax_flange", format_func=lambda k: _fmt[k],
+                 help="i connettori da pannello a 4 fori non hanno tutti la stessa flangia: scegli quella del "
+                      "modello che compri, o inserisci le quote del suo datasheet")
+        if S.get("coax_flange") == _probe.CUSTOM:
+            _d = _probe.flange_of(lau.connector)
+            for k_, v_ in (("flange", _d.flange), ("spacing", _d.spacing), ("fix_hole", _d.fix_hole),
+                           ("tap_drill", _d.tap_drill), ("screw", _d.screw)):
+                S.setdefault(f"coax_cu_{k_}", v_)
+            q = st.columns(5)
+            q[0].number_input("Lato flangia (mm)", 5.0, 60.0, step=0.1, key="coax_cu_flange")
+            q[1].number_input("Interasse fori (mm)", 3.0, 55.0, step=0.01, key="coax_cu_spacing")
+            q[2].number_input("Ø fori passanti (mm)", 1.0, 8.0, step=0.1, key="coax_cu_fix_hole")
+            q[3].number_input("Ø preforo per filettare (mm)", 0.8, 7.0, step=0.05, key="coax_cu_tap_drill")
+            q[4].selectbox("Vite", ["M2", "M2.5", "M3", "M4", "4-40 UNC", "2-56 UNC"], key="coax_cu_screw")
     if lau is None:
         st.info(i18n.tr("Questo feed non ha l'ingresso coassiale."))
     else:
-        con = _probe.CONNECTORS[lau.connector]
+        con = lau.con
         z0 = float(geo.params.get("flange_thickness", 0.0))
         c1, c2 = st.columns([1, 1], gap="large")
         with c1:
@@ -2309,9 +2337,15 @@ with tabs[6], contextlib.suppress(_Skip):
                 "valore calcolato: si accorcia a piccoli passi misurando S11.",
                 "Chiudi il fondo con la piastra (backshort): deve fare un buon contatto su tutto il giro."], 1)))
             st.markdown("**" + i18n.tr("Connettori consigliati") + "**")
-            st.markdown("\n".join(f"- {mk} **{code}**: {i18n.tr(note)}" for mk, code, note in con.parts))
+            _parts, _srcs = con.parts, list(con.sources)
+            if lau.connector == "N" and S.get("coax_flange") == "17.5":
+                _parts = [("Coax-Connectors", "25-371-2-B3", "flangia 17,5 mm, fori 12,7 mm, 0-11 GHz"),
+                          ("G-Wave", "N-KFD0901", "flangia 17,5 mm, fori 12,7 mm, DC-18 GHz")]
+                _srcs = [_probe.FLANGES["N"]["17.5"].source,
+                         "https://gwavetech.com/products/n-female-connector-with-4-hole-flange-hole-spacing-12-7mm-dc-18ghz"]
+            st.markdown("\n".join(f"- {mk} **{code}**: {i18n.tr(note)}" for mk, code, note in _parts))
             st.caption(i18n.tr("Quote dai disegni dei costruttori; prima di forare controlla il datasheet del "
-                               "connettore che compri.") + " " + " · ".join(f"[{i + 1}]({u})" for i, u in enumerate(con.sources)))
+                               "connettore che compri.") + " " + " · ".join(f"[{i + 1}]({u})" for i, u in enumerate(_srcs)))
         if lau.ports == 2:
             st.info(i18n.tr("Polarizzazione circolare: le due sonde vanno a un ibrido 90° esterno (porte RHCP e LHCP); "
                             "i cavi tra sonde e ibrido devono avere la stessa lunghezza elettrica."))

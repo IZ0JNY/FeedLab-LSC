@@ -6,6 +6,25 @@ contain numbers). Longer phrases win over shorter ones, so a sentence and its wo
 """
 
 ENTRIES = [
+    # FeedLab LSC: connector flange variants, openEMS coaxial port
+    ("Con queste celle per λ la lamiera da {t:g} mm è più sottile di 1,5 celle e la mesh non la vedrebbe: nel modello le pareti sono ispessite verso l'esterno di {d:.2f} mm (le superfici interne restano dove sono).", 'With these cells per λ the {t:g} mm sheet is thinner than 1.5 cells and the mesh would not see it: in the model the walls are thickened outward by {d:.2f} mm (the inner surfaces stay where they are).'),
+    ("Per chi ha openEMS o CST Studio Suite: il feed progettato, con contorni aperti e monitor del campo lontano, pronto da simulare. openEMS: ingresso coassiale (sonda, piastra di fondo e porta da 50 Ω); CST: porta guida d'onda TE11 nella guida d'ingresso. Ogni ZIP contiene le istruzioni (LEGGIMI).", 'For openEMS or CST Studio Suite users: the designed feed, with open boundaries and far-field monitors, ready to simulate. openEMS: coaxial input (probe, backshort and 50 Ω port); CST: TE11 waveguide port in the input guide. Each ZIP contains the instructions (README).'),
+    ('Flangia del connettore', 'Connector flange'),
+    ('i connettori da pannello a 4 fori non hanno tutti la stessa flangia: scegli quella del modello che compri, o inserisci le quote del suo datasheet', '4-hole panel connectors do not all have the same flange: choose the one of the model you buy, or enter the dimensions from its datasheet'),
+    ('Altra: inserisco le quote del mio connettore', 'Other: I enter the dimensions of my connector'),
+    ('Lato flangia (mm)', 'Flange side (mm)'),
+    ('Interasse fori (mm)', 'Hole spacing (mm)'),
+    ('Ø fori passanti (mm)', 'Clearance hole Ø (mm)'),
+    ('Ø preforo per filettare (mm)', 'Tap drill Ø (mm)'),
+    ('Variante di flangia: {m}', 'Flange variant: {m}'),
+    ("misure dell'utente", "user's dimensions"),
+    ('flangia 17,5 mm, fori 12,7 mm, 0-11 GHz', 'flange 17.5 mm, holes 12.7 mm, 0-11 GHz'),
+    ('flangia 17,5 mm, fori 12,7 mm, DC-18 GHz', 'flange 17.5 mm, holes 12.7 mm, DC-18 GHz'),
+    ('fori di fissaggio troppo vicini al bordo della flangia', 'fixing holes too close to the flange edge'),
+    ('fori di fissaggio troppo vicini al foro centrale', 'fixing holes too close to the centre hole'),
+    ('Simmetria: modello intero (la sonda coassiale non è simmetrica)', 'Symmetry: full model (the coaxial probe is not symmetric)'),
+    ('Ingresso coassiale: connettore {con}, sonda Ø {d:.1f} mm lunga {l:.1f} mm a {z:.1f} mm dal fondo, porta concentrata da 50 Ω tra parete e sonda{p2}. S11 è quello visto dal connettore.', 'Coaxial input: {con} connector, probe Ø {d:.1f} mm, {l:.1f} mm long, {z:.1f} mm from the backshort, 50 Ω lumped port between wall and probe{p2}. S11 is the one seen from the connector.'),
+    ('; la seconda sonda è chiusa su 50 Ω', '; the second probe is terminated in 50 Ω'),
     # FeedLab LSC (23/13/9/6 cm)
     ('FeedLab LSC — feed per parabole a 23, 13, 9 e 6 cm', 'FeedLab LSC — dish feeds for 23, 13, 9 and 6 cm'),
     ('Progettazione di feed per parabole a 23, 13, 9 e 6 cm', 'Dish feed design for 23, 13, 9 and 6 cm'),

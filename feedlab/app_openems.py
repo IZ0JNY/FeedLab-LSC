@@ -320,13 +320,29 @@ def _new_section(S, geo, dish):
                                   "le quote del feed restano a piena risoluzione, RAM e tempo scendono molto")
     grading = c[1].select_slider("Gradazione mesh (rapporto tra celle vicine)", [1.2, 1.3, 1.4, 1.5], 1.4,
                                  key="oems_grad", help="più basso = transizione più dolce, più celle")
-    sym = c[2].selectbox("Simmetria", [1, 2, 4], 0, key="oems_sym",
-                         format_func={1: "modello intero", 2: "mezzo modello (parete PEC x = 0)",
-                                      4: "quarto di modello (PEC + PMC, approssimato)"}.get,
-                         help="feed a simmetria di rotazione eccitati in TE11: il mezzo modello dimezza RAM e tempo "
-                              "con lo stesso risultato (entro 0.1 punti di efficienza); il quarto li divide per 4 ma "
-                              "la parete PMC sposta il risultato di circa mezzo punto")
-    pl_cfg = _plate_option(S, f0)
+    lau = getattr(geo, "coax", None)
+    if lau is not None:
+        # FeedLab LSC: the feed is fed by its coaxial probe (N/SMA) in front of the backshort, 50 Ω lumped port
+        sym = 1                 # the probe needs the full model (no symmetry wall, see openems_sim.effective_symmetry)
+        c[2].caption(i18n.tr("Simmetria: modello intero (la sonda coassiale non è simmetrica)"))
+        st.info(i18n.tr("Ingresso coassiale: connettore {con}, sonda Ø {d:.1f} mm lunga {l:.1f} mm a {z:.1f} mm dal "
+                        "fondo, porta concentrata da 50 Ω tra parete e sonda{p2}. S11 è quello visto dal connettore.")
+                .format(con=lau.connector, d=lau.probe_diam, l=lau.probe_len, z=lau.probe_z[0],
+                        p2=i18n.tr("; la seconda sonda è chiusa su 50 Ω") if lau.ports == 2 else ""))
+        pl_cfg = {}
+    else:
+        sym = c[2].selectbox("Simmetria", [1, 2, 4], 0, key="oems_sym",
+                             format_func={1: "modello intero", 2: "mezzo modello (parete PEC x = 0)",
+                                          4: "quarto di modello (PEC + PMC, approssimato)"}.get,
+                             help="feed a simmetria di rotazione eccitati in TE11: il mezzo modello dimezza RAM e tempo "
+                                  "con lo stesso risultato (entro 0.1 punti di efficienza); il quarto li divide per 4 ma "
+                                  "la parete PMC sposta il risultato di circa mezzo punto")
+        pl_cfg = _plate_option(S, f0)
+    _th = max(openems_sim.wall_thickening(geo, int(c_), f0 * (1 + bw / 100)) for c_ in (cells_list or [100]))
+    if _th > 0:
+        st.caption(i18n.tr("Con queste celle per λ la lamiera da {t:g} mm è più sottile di 1,5 celle e la mesh non la "
+                           "vedrebbe: nel modello le pareti sono ispessite verso l'esterno di {d:.2f} mm (le superfici "
+                           "interne restano dove sono).").format(t=float(geo.params.get("wall") or 0), d=_th))
     sweep = None
     if mode == "Sweep di un parametro":
         tun = explore.TUNABLE.get(geo.kind)

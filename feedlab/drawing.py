@@ -327,6 +327,11 @@ def drawing_pdf(geo, path: str | Path, material: str = "Ottone CuZn39Pb3 / Al 60
     return path
 
 
+def _probe_flange_makers(lau) -> str:
+    from .probe import flange_of
+    return flange_of(lau.connector, lau.flange, lau.custom).makers
+
+
 def _coax_sheet(geo, title, material, sheet):
     """FeedLab LSC: drilling of the input guide for the N/SMA connector(s): side view of the input tube with the
     centre hole and the 4 fixing holes of each connector, quoted from the base, and the hole table."""
@@ -335,7 +340,7 @@ def _coax_sheet(geo, title, material, sheet):
     from .probe import CONNECTORS
     T = i18n.tr
     lau = geo.coax
-    con = CONNECTORS[lau.connector]
+    con = lau.con
     t = float(geo.params.get("wall", 1.0))
     z0 = float(geo.params.get("flange_thickness", 0.0))
     R = geo.r_input + t
@@ -376,7 +381,8 @@ def _coax_sheet(geo, title, material, sheet):
               T("4 fori di fissaggio: interasse {s:.2f} mm, {sc} (preforo Ø {td:.2f} mm, poi maschio)").format(
                   s=con.spacing, sc=con.screw, td=con.tap_drill),
               T("oppure passanti Ø {d:.1f} mm con dado all'interno").format(d=con.fix_hole),
-              T("Flangia del connettore: {f:.1f} × {f:.1f} mm").format(f=con.flange), "",
+              T("Flangia del connettore: {f:.1f} × {f:.1f} mm").format(f=con.flange),
+              T("Variante di flangia: {m}").format(m=T(_probe_flange_makers(lau))), "",
               T("Sonda: lunghezza {l:.1f} mm dalla parete interna, Ø {d:.1f} mm (da rifinire per il minimo S11)").format(
                   l=lau.probe_len, d=lau.probe_diam),
               T("Distanza dalla faccia interna del fondo: {z} (λg = {lg:.1f} mm)").format(

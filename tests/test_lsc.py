@@ -108,3 +108,50 @@ def test_w2imu_on_a_deep_dish_does_not_fail():
     g = geometry.build("w2imu", 1.296, fD=0.4)
     assert g.params["B_aperture"] == pytest.approx(1.25 * wavelength_mm(1.296))
     assert any("VE4MA o Chaparral" in n for n in g.notes)
+
+
+@pytest.mark.parametrize("variant,flange,spacing", [("25.4", 25.4, 18.25), ("17.5", 17.5, 12.7), (None, 25.4, 18.25)])
+def test_n_flange_variants(variant, flange, spacing):
+    """N panel jacks come with different flanges (Ivan): the holes follow the variant chosen."""
+    geometry.COAX.update(connector="N", ports=1, flange=variant, custom=None)
+    try:
+        g = geometry.build("ve4ma", 1.296, fD=0.4)
+    finally:
+        geometry.COAX.update(connector="auto", ports=1, flange=None, custom=None)
+    assert (g.coax.con.flange, g.coax.con.spacing) == (flange, spacing)
+    assert g.coax_holes[0]["fix"][2] == pytest.approx((spacing / 2, spacing / 2))
+    assert not probe.flange_check(probe.flange_of("N", variant), probe.CONNECTORS["N"].ptfe_diam)
+
+
+def test_custom_flange_from_the_datasheet():
+    cu = {"flange": 22.2, "spacing": 17.5, "fix_hole": 3.2, "tap_drill": 2.5, "screw": "M3"}
+    geometry.COAX.update(connector="N", ports=1, flange=probe.CUSTOM, custom=cu)
+    try:
+        g = geometry.build("w2imu", 2.32, fD=0.6)
+        bad = geometry.COAX.update(custom={**cu, "spacing": 21.0}) or geometry.build("w2imu", 2.32, fD=0.6)
+    finally:
+        geometry.COAX.update(connector="auto", ports=1, flange=None, custom=None)
+    assert g.coax.con.spacing == 17.5 and g.coax_holes[0]["fix_diam"] == 3.2
+    assert any("bordo della flangia" in w for w in probe.check_feed(bad, bad.coax))
+    # a variant of the other connector falls back to the default flange of the one in use
+    assert probe.design(5.76, 40.0, "SMA", flange="17.5").con.flange == 12.7
+
+
+@pytest.mark.parametrize("ports,sym_used", [(1, 1), (2, 1)])
+def test_openems_model_is_fed_by_the_coaxial_probe(tmp_path, ports, sym_used):
+    """openEMS: backshort disc, probe wire(s) and a 50 Ω lumped port instead of the TE11 guide port."""
+    from feedlab import openems_sim
+    geometry.COAX.update(connector="N", ports=ports)
+    try:
+        g = geometry.build("w2imu", 2.32, fD=0.6)
+    finally:
+        geometry.COAX.update(connector="auto", ports=1)
+    cx = openems_sim.geometry_payload(g)["coax"]
+    assert cx["probe_z"] == pytest.approx([h["z"] for h in g.coax_holes]) and cx["angles"] == [0.0, 90.0][:ports]
+    assert cx["probe_len"] == pytest.approx(g.coax.probe_len) and cx["z0_ohm"] == 50.0
+    assert cx["backshort_t"] == g.params["flange_thickness"] and 0 < cx["gap"] < cx["probe_len"]
+    src = openems_sim.make_deep_script(g, tmp_path, openems_sim.DeepConfig(symmetry=4)).read_text()
+    assert "AddLumpedPort" in src and "backshort disc" in src
+    assert openems_sim.effective_symmetry(g, 4) == sym_used
+    bare = geometry.build("w2imu", 10.368, fD=0.6)                     # FeedLab band: no coax, TE11 as before
+    assert openems_sim.geometry_payload(bare)["coax"] == {} and openems_sim.effective_symmetry(bare, 4) == 4

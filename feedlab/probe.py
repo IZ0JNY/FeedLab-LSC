@@ -63,6 +63,56 @@ CONNECTORS = {
                               "https://pasternack.com/images/ProductPDF/PE4111.pdf",
                               "https://fairviewmicrowave.com/content/dam/infinite-electronics/product-assets/fairview-microwave/product-datasheets/FMCN1685.pdf")),
 }
+
+
+@dataclass(frozen=True)
+class Flange:
+    """Square 4-hole flange of a panel connector: the variants differ between makers (Ivan: check the datasheet)."""
+    flange: float              # side of the square
+    spacing: float             # fixing holes, centre to centre (along a side)
+    fix_hole: float            # clearance hole Ø
+    tap_drill: float           # tap drill Ø to thread the wall instead
+    screw: str
+    makers: str = ""           # who makes it (examples)
+    source: str = ""
+
+
+# Flange variants seen on the makers' drawings (December 2026). The first one of each connector is the default.
+#  N 25.4: Telegärtner J01021A0202 / J01021C0103 (25.4, 18.25, Ø 3.3), Amphenol 332100 (25.40, 18.20)
+#  N 17.5: Coax-Connectors 25-371-2-B3 (17.5, 12.7, 4 x Ø 3.2), G-Wave N-KFD0901 (17.5 x 17.5, spacing 12.7)
+#  SMA 12.7: Pasternack PE4111, Fairview FMCN1685 (12.70, 8.64, Ø 2.59-2.72), Bulgin RFSMAA4JCC… (12.70 / 8.60)
+FLANGES = {
+    "N": {"25.4": Flange(25.4, 18.25, 3.3, 2.5, "M3", "Telegärtner J01021A0202 / J01021C0103, Amphenol 172117",
+                         "https://www.telegaertner.com/fileadmin/pdms_files/J01021A0202KP.pdf"),
+          "17.5": Flange(17.5, 12.7, 3.2, 2.5, "M3", "Coax-Connectors 25-371-2-B3, G-Wave N-KFD0901",
+                         "https://coax-connectors.com/wp-content/uploads/2021/08/25-371-2-B3-REV-A00-1.pdf")},
+    "SMA": {"12.7": Flange(12.7, 8.64, 2.7, 2.05, "M2.5", "Pasternack PE4111, Fairview FMCN1685, Bulgin RFSMAA4JCC…",
+                           "https://pasternack.com/images/ProductPDF/PE4111.pdf")},
+}
+CUSTOM = "custom"                          # flange measured by the user on his connector / datasheet
+
+
+def flange_of(connector: str, variant: str | None = None, custom: dict | None = None) -> Flange:
+    """The flange of a connector: a listed variant, the user's own measures (variant 'custom'), or the default."""
+    if variant == CUSTOM and custom:
+        base = next(iter(FLANGES[connector].values()))
+        c = {k: custom[k] for k in ("flange", "spacing", "fix_hole", "tap_drill", "screw") if custom.get(k)}
+        return Flange(**{**{k: getattr(base, k) for k in ("flange", "spacing", "fix_hole", "tap_drill", "screw")},
+                         **c}, makers="misure dell'utente")
+    v = FLANGES[connector]
+    return v.get(variant or "", next(iter(v.values())))
+
+
+def flange_check(fl: Flange, ptfe_diam: float) -> list[str]:
+    """Holes inside the flange and clear of the centre hole."""
+    out = []
+    if fl.spacing / 2 + fl.fix_hole / 2 > fl.flange / 2 - 0.5:
+        out.append(f"fori di fissaggio troppo vicini al bordo della flangia ({fl.spacing:g} mm in {fl.flange:g} mm)")
+    if fl.spacing / math.sqrt(2) - fl.fix_hole / 2 < ptfe_diam / 2 + 1.0:
+        out.append("fori di fissaggio troppo vicini al foro centrale")
+    return out
+
+
 PROBE_LEN_LAMBDA = 0.23                    # probe length / λ0, starting value (trim it)
 TE11_CUTOFF = 1.8412                       # first root of J1'
 TM01_CUTOFF = 2.4048                       # first root of J0
@@ -87,6 +137,16 @@ class Launcher:
     min_guide_len: float                  # backshort -> start of the horn, at least
     wall: float = 1.5
     warnings: list = field(default_factory=list)
+    flange: str = ""                      # flange variant (FLANGES key or CUSTOM), "" = the default one
+    custom: dict = field(default_factory=dict)
+
+    @property
+    def con(self) -> Connector:
+        """The connector with the flange variant chosen (holes, screws)."""
+        import dataclasses
+        fl = flange_of(self.connector, self.flange, self.custom)
+        return dataclasses.replace(CONNECTORS[self.connector], flange=fl.flange, spacing=fl.spacing,
+                                   fix_hole=fl.fix_hole, tap_drill=fl.tap_drill, screw=fl.screw)
 
     @property
     def sheet_length(self) -> float:
@@ -103,7 +163,8 @@ def guide_wavelength(f_ghz: float, diam: float) -> float:
 
 
 def design(f_ghz: float, guide_diam: float, connector: str | None = None, ports: int = 1,
-           wall: float = 1.5, probe_len: float | None = None, probe_diam: float | None = None) -> Launcher:
+           wall: float = 1.5, probe_len: float | None = None, probe_diam: float | None = None,
+           flange: str | None = None, custom: dict | None = None) -> Launcher:
     connector = connector or default_connector(f_ghz)
     if connector not in CONNECTORS:
         raise ValueError(f"unknown connector {connector}")
@@ -125,8 +186,13 @@ def design(f_ghz: float, guide_diam: float, connector: str | None = None, ports:
     pl = probe_len if probe_len is not None else PROBE_LEN_LAMBDA * lam
     if pl >= guide_diam / 2:
         warns.append("sonda più lunga del raggio della guida: tocca l'asse, accorciala")
+    if flange not in (None, "", CUSTOM) and flange not in FLANGES[connector]:
+        flange = None                      # a variant of the other connector (N <-> SMA): its default
+    fl = flange_of(connector, flange, custom)
+    warns += flange_check(fl, con.ptfe_diam)
     return Launcher(f_ghz, guide_diam, connector, ports, lam, lg, zs, pl,
-                    probe_diam if probe_diam is not None else rod, zs[-1] + lg / 2, wall, warns)
+                    probe_diam if probe_diam is not None else rod, zs[-1] + lg / 2, wall, warns,
+                    flange or "", dict(custom or {}) if flange == CUSTOM else {})
 
 
 def guide_diam_of(geo) -> float:
@@ -163,7 +229,7 @@ def holes(launcher: Launcher, z0: float = 0.0) -> list[dict]:
     """Holes to drill in the input guide wall for each connector: z from the backshort, angle around the axis
     (0° and 90° for two probes), centre hole Ø and the 4 fixing holes (offsets on the flattened wall, mm).
     z0: z of the inner face of the backshort in the feed's coordinates (the base plate thickness)."""
-    con = CONNECTORS[launcher.connector]
+    con = launcher.con
     h = con.spacing / 2
     out = []
     for k, z in enumerate(launcher.probe_z):
@@ -176,7 +242,7 @@ def holes(launcher: Launcher, z0: float = 0.0) -> list[dict]:
 def flat_spot_ok(launcher: Launcher) -> tuple[bool, float]:
     """The square flange sits on a round tube: the gap under its corners (sagitta over the half diagonal of the
     flange) must stay small, else a flat seat (spot face) or a saddle is needed. Returns (ok, gap mm)."""
-    con = CONNECTORS[launcher.connector]
+    con = launcher.con
     R = launcher.guide_diam / 2 + launcher.wall
     half = con.flange / 2
     gap = R - math.sqrt(max(R * R - half * half, 0.0))
