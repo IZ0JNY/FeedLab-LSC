@@ -115,10 +115,10 @@ def test_far_field_distance():
 def test_project_keeps_the_measurements():
     from feedlab import app_measure, project
     from feedlab.wizard import Dish
-    m = {"s11": {"name": "feed.s1p", "f_ghz": [10.3, 10.4], "s11_db": [-20.0, -22.0], "cable_loss_db": 0.5},
+    m = {"s11": {"name": "feed.s1p", "f_ghz": [1.29, 1.30], "s11_db": [-20.0, -22.0], "cable_loss_db": 0.5},
          "pattern": {"text": "0; 0; 0"}, "noise": {"y_sun": 12.3, "nf": 0.6}}
     assert "measurements" in project.INPUT_KEYS
-    p = {"inputs": {"f_ghz": 10.368, "feed_kind": "w2imu", "measurements": m,
+    p = {"inputs": {"f_ghz": 1.296, "feed_kind": "w2imu", "measurements": m,
                     "dish": {"kind": "prime", "D_mm": 1200, "fD": 0.4}}}
     S = {"measurements": {"s11": {"old": 1}}}
     project.apply(S, p)
@@ -128,3 +128,12 @@ def test_project_keeps_the_measurements():
     p["inputs"].pop("measurements")
     project.apply(S, p)
     assert S["measurements"] == {}              # a project without measurements does not keep the old ones
+
+
+def test_sun_flux_lsc_rstn_frequencies():
+    v = {1.415: 60, 2.695: 90, 4.995: 140}
+    assert measure.sun_flux_interp(2.695, v) == pytest.approx(90)
+    assert measure.sun_flux_interp(1.296, v) < 60                    # below 1415 MHz: the 1415-2695 law
+    assert 90 < measure.sun_flux_interp(3.4, v) < 140
+    assert measure.sun_flux_interp(5.76, v) > 140                    # extended with the 2695-4995 pair
+    assert measure.sun_flux_interp(2.32, {2.695: 90}) == 90

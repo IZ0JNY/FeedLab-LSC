@@ -90,13 +90,27 @@ def openems_zip(geo, band_pct: float = 10.0, cells_per_lambda: int = 100, n_ff: 
             title=_title(geo), script=p.name, f_lo=f_lo, f_hi=f_hi, cells=int(cells_per_lambda),
             ffs=", ".join(f"{x:.4g}" for x in ffs),
             model_it=(f"guida {plate['wg']} con porta TE10 + piastrina lambda/4 + base e feed (S11 visto dalla guida WR)"
-                      if plate else "solo il feed, porta TE11 nella guida circolare d'ingresso"),
+                      if plate else _coax_text(geo, "it") or "solo il feed, porta TE11 nella guida circolare d'ingresso"),
             model_en=(f"{plate['wg']} waveguide with TE10 port + lambda/4 plate + base and feed (S11 seen from the WR)"
-                      if plate else "feed alone, TE11 port in the circular input guide")))
+                      if plate else _coax_text(geo, "en") or "feed alone, TE11 port in the circular input guide")))
     return buf.getvalue()
 
 
 # ------------------------------------------------------------------------------------------------ CST
+def _coax_text(geo, lang: str) -> str:
+    """FeedLab LSC: the openEMS model of a feed with a coaxial input (probe + backshort, 50 ohm lumped port)."""
+    lau = getattr(geo, "coax", None)
+    if lau is None:
+        return ""
+    if lang == "it":
+        return (f"feed con ingresso coassiale {lau.connector}: piastra di fondo, sonda Ø {lau.probe_diam:.1f} mm lunga "
+                f"{lau.probe_len:.1f} mm, porta concentrata da 50 ohm tra parete e sonda (S11 visto dal connettore)"
+                + ("; la seconda sonda e' chiusa su 50 ohm" if lau.ports == 2 else ""))
+    return (f"feed with {lau.connector} coaxial input: backshort, probe Ø {lau.probe_diam:.1f} mm, {lau.probe_len:.1f} mm "
+            f"long, 50 ohm lumped port between wall and probe (S11 seen from the connector)"
+            + ("; the second probe is terminated in 50 ohm" if lau.ports == 2 else ""))
+
+
 def _n(v: float) -> str:
     """number for the VBA history (always '.' as decimal separator)"""
     s = f"{float(v):.6f}".rstrip("0").rstrip(".")

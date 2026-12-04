@@ -21,24 +21,26 @@ from .waveguide import wavelength_mm
 DEG = math.pi / 180.0
 
 FEED_TYPES = {
-    "open_circular": "Guida circolare aperta (coffee-can)",
     "w2imu": "W2IMU dual-mode",
-    "w2imu_oe2igl": "W2IMU Dual-Mode Feedhorn, parametric calculation OE2IGL",
-    "large_w2imu": "Large W2IMU flare 30°, W1GHZ/W1FKF",
-    "skobelev": "Dual-mode 'optimum' Skobelev, W1GHZ",
-    "pickett_potter": "Pickett-Potter",
     "ve4ma": "VE4MA / Super-VE4MA (choke)",
     "chaparral": "Chaparral 3 anelli",
-    "axial_corrugated": "Axial Corrugated Feedhorn CT1DMK, parametric calculation OE2IGL",
-    "iz0jny": "Dual-Flare, IZ0JNY",
+    "kb2sa": "KB2SA, un choke profondo",
 }
 
-# simple horns taken out of the feed list (1.0.3, Ivan): their builders stay, but they are no longer offered in
-# the feed type list or in the wizard, and a project file made with one of them is refused with a clear message
+# feeds of FeedLab (10-134 GHz) that FeedLab LSC does not offer (PIANO_LSC.md, phase 1: W2IMU, VE4MA, Chaparral;
+# the septum feeds come in phase 2). Their builders stay, but they are not in the feed type list or in the wizard,
+# and a project file made with one of them is refused with a clear message
 RETIRED_FEED_TYPES = {
     "conical": "Horn conico",
     "rect_horn": "Tromba rettangolare, G3RPE",
     "diagonal_horn": "Tromba diagonale, Love",
+    "open_circular": "Guida circolare aperta (coffee-can)",
+    "w2imu_oe2igl": "W2IMU Dual-Mode Feedhorn, parametric calculation OE2IGL",
+    "large_w2imu": "Large W2IMU flare 30°, W1GHZ/W1FKF",
+    "skobelev": "Dual-mode 'optimum' Skobelev, W1GHZ",
+    "pickett_potter": "Pickett-Potter",
+    "axial_corrugated": "Axial Corrugated Feedhorn CT1DMK, parametric calculation OE2IGL",
+    "iz0jny": "Dual-Flare, IZ0JNY",
 }
 
 # pyramidal horns with a rectangular/square section (RectHornGeometry): no revolved profile
@@ -46,7 +48,7 @@ RECT_KINDS = {"rect_horn", "diagonal_horn"}
 # feeds built as axial-corrugated heads (8 axial slots on a stepped face): same drawing, editing and CAD rules
 CORRUGATED_KINDS = {"axial_corrugated"}
 # choke-ring feeds (horn + coaxial rings): same drawing and editing rules
-CHOKE_KINDS = {"ve4ma", "chaparral"}
+CHOKE_KINDS = {"ve4ma", "chaparral", "kb2sa"}
 # smooth W2IMU-type horns (input guide A, cone, aperture B, phasing cylinder C)
 W2IMU_KINDS = {"w2imu", "w2imu_oe2igl", "large_w2imu"}
 
@@ -399,6 +401,9 @@ OUTER_PROFILE = {"mode": "wall", "fillet": 0.0}
 COLLAR = {"diam": None, "length": 25.0, "z0": 3.0}    # set COLLAR["diam"] = 40 for standard LNB holders
 # bolted stack WR component | λ/4 plate | feed: set MOUNT["wg"] (e.g. "WR-28") to drill the feed flange
 MOUNT = {"wg": None, "system": "metric", "pol": "V", "plate_screw": None, "plate_t": None}
+# FeedLab LSC: coaxial input (N or SMA probe on the wall of the input guide, backshort at z = 0). connector None =
+# no coaxial input (a bare horn, as FeedLab). ports: 1 = one linear probe, 2 = two orthogonal probes
+COAX = {"connector": "auto", "ports": 1, "flange": None, "custom": None}
 # base of the feed: "round" (disc) or "square" = same size as the square flange of BASE["wg"] (WR-90, WR-75, WR-42…)
 BASE = {"shape": "round", "wg": None, "thickness": None}     # thickness None = automatic
 
@@ -445,6 +450,28 @@ def _finish(kind, f, params, profile, t, extra_polys=None, notes=None, design=No
     t_user = BASE.get("thickness")
     fl_t = (max(1.0, float(t_user)) if t_user else
             max(max(2.5, 0.12 * lam), t_need if mnt is not None else 0.0)) if flange else None
+    # FeedLab LSC: coaxial probe input. The base is the backshort plate (sheet), the input guide is long enough
+    # for the probe(s) λg/4 (and 3λg/4) from it plus λg/2 of plain guide before the horn
+    launcher = None
+    if flange and mnt is None and COAX.get("connector") and f <= 6.5:
+        from . import probe as _probe
+        con = None if COAX["connector"] == "auto" else COAX["connector"]
+        launcher = _probe.design(f, 2 * profile[0][1], con, int(COAX.get("ports") or 1), wall=t,
+                                 flange=COAX.get("flange"), custom=COAX.get("custom"))
+        fl_t = max(1.0, float(t_user)) if t_user else backshort_default(f)
+        r0 = profile[0][1]
+        z_first = profile[1][0] if abs(profile[1][1] - r0) < 1e-9 else 0.0
+        need = fl_t + launcher.min_guide_len       # the inner face of the backshort is at z = fl_t
+        if z_first + 1e-6 < need:
+            d = need - z_first
+            rest = profile[2:] if z_first > 0 else profile[1:]
+            profile = [(0.0, r0), (need, r0)] + [(z + d, r) for z, r in rest]
+            k_ = "input_length" if "input_length" in params else "length" if "length" in params else None
+            if k_:
+                params = {**params, k_: params[k_] + d}
+            notes = list(notes or []) + [f"guida d'ingresso allungata di {d:.1f} mm: "
+                                         f"{'le sonde' if launcher.ports == 2 else 'la sonda'} "
+                                         f"{'chiedono' if launcher.ports == 2 else 'chiede'} {need:.1f} mm dal fondo"]
     neck_plan = None
     # CNC option 1 (solid cylinder): the blind holes of the plate→feed screws go into the solid metal above the
     # base, as in IZ0JNY's 24 GHz W2IMU (M2.5, Ø2.3 × 12 mm in a Ø27.86 cylinder; Ivan, 2026-12-04)
@@ -578,6 +605,8 @@ def _finish(kind, f, params, profile, t, extra_polys=None, notes=None, design=No
     outer = max(r for _, r in profile) + t
     polys = []
     fl_r = profile[0][1] + t + max(2.0, 0.4 * lam) if flange else None
+    if launcher is not None:                       # backshort plate: a rim around the tube to fix it
+        fl_r = profile[0][1] + t + max(10.0, 0.05 * lam)
     if mnt is not None:
         if mnt.flange.shape == "round":           # round MIL flange: base as large as the flange (holes inside)
             from .flanges import HEADS
@@ -694,9 +723,15 @@ def _finish(kind, f, params, profile, t, extra_polys=None, notes=None, design=No
     if side:
         params = {**params, "base_square": side}
         outer = max(outer, side / math.sqrt(math.pi))      # blockage: circle of the same area as the square
+    if launcher is not None:
+        from . import probe as _probe
+        params = {**params, "backshort": True, "probe_z": round(fl_t + launcher.probe_z[0], 3),
+                  "probe_len": round(launcher.probe_len, 3)}
     g = FeedGeometry(kind, f, params, profile, polys, profile[-1][0], r_ap, profile[0][1],
                      max(outer, max(np.max(p[:, 0]) for p in polys)), notes or [], design)
     g.mount = mnt
+    g.coax = launcher
+    g.coax_holes = _probe.holes(launcher, z0=fl_t) if launcher is not None else []
     return g
 
 
@@ -708,7 +743,20 @@ def _input_len(f, d_in):
 
 
 def wall_default(f):
-    return round(max(2.0, 0.06 * wavelength_mm(f)), 2)
+    """FeedLab LSC: wall of rolled sheet or commercial tube, not machined metal (0.06 λ would be 14 mm on 23 cm).
+    Usual aluminium/brass/copper sheet: 2 mm on 23 cm, 1.5 mm on 13 and 9 cm, 1 mm on 6 cm."""
+    if f > 6.5:                            # outside FeedLab LSC (old FeedLab projects, tests): machined wall
+        return round(max(2.0, 0.06 * wavelength_mm(f)), 2)
+    return 2.0 if f < 1.8 else 1.5 if f < 4.5 else 1.0
+
+
+# standard sheet thicknesses (mm) offered for the wall and the backshort plate
+SHEET_MM = (0.5, 0.8, 1.0, 1.2, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0)
+
+
+def backshort_default(f):
+    """Back plate that closes the input guide (backshort): a bit thicker than the wall, stiff enough to stay flat."""
+    return 3.0 if f < 1.8 else 2.0 if f < 4.5 else 1.5
 
 
 def build(kind: str, f_ghz: float, *, fD: float | None = None, opening_deg: float | None = None,
@@ -782,19 +830,25 @@ def build(kind: str, f_ghz: float, *, fD: float | None = None, opening_deg: floa
                                      "flare_length": Lf, "input_length": Lin, "wall": t}, prof, t,
                        notes=["conico liscio: E/H diversi, correnti sul bordo (W1GHZ 6.4.1)"])
 
-    if kind in ("ve4ma", "chaparral"):
+    if kind in CHOKE_KINDS:
         if kind == "ve4ma":
             des = horns.ve4ma(f_ghz, kw.get("variant", "super"))
+            n_rings = 1
+        elif kind == "kb2sa":
+            des = horns.kb2sa(f_ghz)
             n_rings = 1
         else:
             des = horns.chaparral(f_ghz, kw.get("variant", "best"))
             n_rings = int(des.dims_mm["rings"])
         d = kw.get("horn_diam", des.dims_mm["horn_diam"])
-        w = kw.get("ring_width", des.dims_mm["ring_width"])
+        if "ring_width" in des.dims_mm:
+            w = kw.get("ring_width", des.dims_mm["ring_width"])
+        else:                                    # KB2SA gives the inner Ø of the choke: width = gap to the horn wall
+            w = kw.get("ring_width", max(des.dims_mm["choke_diam"] / 2 - d / 2 - t, 0.05 * lam))
         dep = kw.get("ring_depth", des.dims_mm["ring_depth"])
         back = kw.get("ring_setback", des.dims_mm["ring_setback"])
         L = kw.get("length", _input_len(f_ghz, d) * 1.5)
-        tr = kw.get("ring_wall", t if kind == "ve4ma" else max(0.3, 0.03 * lam))
+        tr = kw.get("ring_wall", t if kind in ("ve4ma", "kb2sa") else max(0.3, 0.03 * lam))
         prof = [(0.0, d / 2), (L, d / 2)]
         z_open = L - back
         r0 = d / 2 + t

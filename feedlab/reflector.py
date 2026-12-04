@@ -74,6 +74,27 @@ def ruze_loss_db(rms: float, lam: float) -> float:
     return -685.8 * (rms / lam) ** 2
 
 
+def mesh_transmission_db(g: float, d: float, lam: float) -> float:
+    """Attenuation of the wave that goes through a square wire mesh (positive dB): opening g (centre to centre),
+    wire Ø d, g << λ. T = 20·log10(λ / (2·g·V)), V = ln(1 / (1 − exp(−π·d/g))): T. Y. Otoshi (JPL), «Noise
+    temperature theory and applications for deep space communications antenna systems», Artech 2008, pp. 271-276,
+    as used by KB2SA (2024) for 23 cm EME dishes."""
+    if g <= 0 or d <= 0:
+        raise ValueError("maglia e filo devono essere > 0")
+    v = math.log(1.0 / (1.0 - math.exp(-math.pi * d / g)))
+    return 20 * math.log10(lam / (2 * g * v))
+
+
+def mesh_leakage(g: float, d: float, lam: float) -> float:
+    """Fraction of the power that goes through the mesh (lost behind the dish, and ground noise seen through it)."""
+    return min(1.0, 10 ** (-mesh_transmission_db(g, d, lam) / 10))
+
+
+def mesh_loss_db(g: float, d: float, lam: float) -> float:
+    """Gain loss of a mesh reflector (negative dB): 10·log10(1 − leakage) (Otoshi: 10·log10(X / (X − 1)))."""
+    return 10 * math.log10(max(1e-9, 1 - mesh_leakage(g, d, lam)))
+
+
 def lens_thickness_mm(deviation_mm: float, phi_deg: float, eps_r: float) -> float:
     """Dielectric correcting lens in front of the feed (Sergei RW3BP, 77 GHz): a surface deviation d along
     the axis changes the path by d·(cos φ + 1); a dielectric slab of thickness h adds h·(√ε − 1), so

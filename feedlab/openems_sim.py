@@ -94,7 +94,24 @@ def geometry_payload(geo: FeedGeometry) -> dict:
     return {"kind": geo.kind, "f0_ghz": float(geo.f_ghz), "params": {k: (float(v) if isinstance(v, (int, float, np.floating)) else v)
                                                                        for k, v in geo.params.items()},
             "polys": polys, "r_input": float(geo.r_input), "z_aperture": float(geo.z_aperture),
-            "outer_radius": float(geo.outer_radius), "r_aperture": float(geo.r_aperture)}
+            "outer_radius": float(geo.outer_radius), "r_aperture": float(geo.r_aperture),
+            "coax": coax_payload(geo)}
+
+
+def coax_payload(geo: FeedGeometry) -> dict:
+    """FeedLab LSC: coaxial probe input (backshort disc + probe wire(s) + 50 Ω lumped port at the wall), for the
+    openEMS model. Empty when the feed has no coaxial input (then the model is fed by a TE11 guide port)."""
+    lau = getattr(geo, "coax", None)
+    if lau is None:
+        return {}
+    from .probe import CONNECTORS
+    con = CONNECTORS[lau.connector]
+    t0 = float(geo.params.get("flange_thickness") or 0.0)
+    return {"connector": lau.connector, "ports": int(lau.ports), "backshort_t": t0,
+            "probe_z": [t0 + float(z) for z in lau.probe_z], "angles": [90.0 * k for k in range(lau.ports)],
+            "probe_len": float(lau.probe_len), "rod_diam": float(lau.probe_diam),
+            # the lumped port bridges the coaxial aperture in the wall: PTFE annulus between pin and wall
+            "gap": max(0.5 * (con.ptfe_diam - con.pin_diam), 0.5), "z0_ohm": 50.0}
 
 
 def plate_payload(p) -> dict:
@@ -145,6 +162,21 @@ def convergence_cells(f_ghz: float) -> list[int]:
     return sorted(out)
 
 
+MIN_WALL_CELLS = 1.5     # the same rule as the generated script
+
+
+def wall_thickening(geo: FeedGeometry, cells_per_lambda: int, f_hi: float) -> float:
+    """mm added outward to walls thinner than MIN_WALL_CELLS cells (a thinner round sheet leaks through the mesh)."""
+    res = 299.792458 / f_hi / cells_per_lambda
+    return max(0.0, MIN_WALL_CELLS * res - float(geo.params.get("wall") or 1e9))
+
+
+def effective_symmetry(geo: FeedGeometry, symmetry: int) -> int:
+    """Symmetry the script really uses: a coaxial probe needs the full model (the PEC wall x = 0 would mirror the
+    probe, and a lumped port cut by the PMC wall y = 0 measures no current: tried on openEMS 0.37, S11 = 0 dB)."""
+    return 1 if getattr(geo, "coax", None) is not None else int(symmetry or 1)
+
+
 def mesh_estimate(geo: FeedGeometry, cfg: DeepConfig) -> dict:
     """Rough size/time/RAM of the run (same mesh rules as the script, uniform-cell approximation)."""
     c = cfg.resolved(geo.f_ghz)
@@ -161,6 +193,9 @@ def mesh_estimate(geo: FeedGeometry, cfg: DeepConfig) -> dict:
     r_max = max(geo.outer_radius, 0.5 * float(pl.get("outer") or 0.0)) if pl else geo.outer_radius
     if pl:
         z_back = -t_pl - plate_guide_len(pl, lam0, geo.r_input)
+    cx = getattr(geo, "coax", None) is not None
+    if cx:                                    # backshort: air behind the feed instead of the input guide
+        z_back = -pad
     # fine through the feed, graded (1.4) to the air cell, air cells to the PML
     import math as _m
     gr = float(c.grading or 1.4)
@@ -170,7 +205,7 @@ def mesh_estimate(geo: FeedGeometry, cfg: DeepConfig) -> dict:
         return fine_len / res + 2 * n_grade + max(0.0, air_len - 2 * grade_len) / res_air + 16
     nxy = _n(2 * r_max, 2 * pad)
     nz = _n(geo.z_aperture + t_pl, pad - z_back - t_pl)
-    cells = nxy * nxy * nz / int(c.symmetry or 1)
+    cells = nxy * nxy * nz / effective_symmetry(geo, c.symmetry)
     # Courant step of a uniform mesh, and the ~ pulse length + ringing: empirical 8-30k steps for feeds
     dt = res * 1e-3 / (C0 * 3 ** 0.5)
     bw = (c.f_hi - c.f_lo) * 1e9
@@ -258,6 +293,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CFG = json.loads(r"""@@CONFIG@@""")
 G, C = CFG["geometry"], CFG["config"]
 T_START = time.time()
+MIN_WALL_CELLS = 1.5                # thinner metal walls are thickened outward in the model (see build)
 
 
 def status(stage, **kw):
@@ -305,13 +341,24 @@ def build(sim_path):
     air = int(C.get("air_cells_per_lambda") or 0)
     res_air = lam_min / air if 0 < air < C["cells_per_lambda"] else res     # free space and PML
     lam0 = C0 / f0 / unit
+    # a metal sheet thinner than ~1.5 cells is not seen by the mesh where the round wall crosses the cells
+    # diagonally (it leaks: W2IMU, 1 mm sheet at 5.76 GHz, 16 cells/λ: efficiency 3% instead of 76%). Such walls
+    # are thickened outward (+r) in the model: every surface facing the axis stays where it is
+    THICK = max(0.0, MIN_WALL_CELLS * res - float(G["params"].get("wall") or 1e9))
+    if THICK > 0:
+        print("walls %.2f mm thinner than %.1f cells (%.2f mm): thickened outward by %.2f mm in the model"
+              % (G["params"]["wall"], MIN_WALL_CELLS, MIN_WALL_CELLS * res, THICK), flush=True)
+    C["wall_thickened_mm"] = THICK
 
     FDTD = openEMS(NrTS=int(C["nr_ts"]), EndCriteria=10 ** (-C["end_db"] / 10.0))
     FDTD.SetGaussExcite(0.5 * (f_lo + f_hi), 0.5 * (f_hi - f_lo))
     # symmetry (BOR feed, x-polarised TE11): E tangential to x = 0 is zero -> PEC wall, H tangential to y = 0 is
     # zero -> PMC wall; only the quarter x, y >= 0 is computed (4x fewer cells), the far field is mirrored back
     NSYM = int(C.get("symmetry") or 1)          # 1 full, 2 half (PEC x = 0), 4 quarter (+ PMC y = 0)
+    if G.get("coax"):                           # coaxial probe: always the full model (see effective_symmetry)
+        NSYM = 1
     SYM, SYM_Y = NSYM >= 2, NSYM >= 4
+    C["symmetry_used"] = NSYM
     FDTD.SetBoundaryCond(["PEC" if SYM else "PML_8", "PML_8", "PMC" if SYM_Y else "PML_8", "PML_8"] + ["PML_8"] * 2)
     CSX = ContinuousStructure()
     FDTD.SetCSX(CSX)
@@ -326,6 +373,17 @@ def build(sim_path):
     # optional λ/4 matching plate (z from -T_PL to 0, feed base at z = 0) and WR guide behind it (z < -T_PL):
     # broad wall along y, so TE10 is polarised along x like the feed's TE11
     PL = C.get("plate") or {}
+    # FeedLab LSC: coaxial input. The input guide is closed at z = 0 .. BS_T by the backshort disc; probe 1 lies on
+    # the +x axis (TE11 polarised along x), probe 2 (dual/CP) on the +y axis, each fed through the wall by a 50 Ω
+    # lumped port across the coaxial aperture. The model is always full (see effective_symmetry)
+    CX = G.get("coax") or {}
+    xy_cx, z_cx = [], []
+    if CX:
+        BS_T, LP, RW, GAP = float(CX["backshort_t"]), float(CX["probe_len"]), 0.5 * float(CX["rod_diam"]), float(CX["gap"])
+        GAP = min(GAP, 0.5 * LP)
+        z_back = -C["pad_lambda"] * lam0 - 10 * res_air             # air behind the backshort (back radiation)
+        xy_cx = [R_IN - LP, R_IN - GAP, RW]
+        z_cx = [z + d for z in CX["probe_z"] for d in (-RW, 0.0, RW)]
     xy_pl, z_pl = [], []
     if PL:
         T_PL, T_AP = float(PL["body_t"]), float(PL["thickness"])
@@ -338,8 +396,10 @@ def build(sim_path):
         z_pl = [-T_PL, -(T_PL - T_AP), -T_PL - FL_T]
     xy = sorted(set([-R_MAX - pad, R_MAX + pad, 0.0]
                     + ([] if PL else [-R_IN, R_IN, -(R_IN + w_in), R_IN + w_in])
-                    + [s * float(r) for p in POLYS for r in p[0] for s in (1, -1)]
-                    + [s * v for v in xy_pl for s in (1, -1)]))
+                    + [s * (float(r) + dr) for p in POLYS for r in p[0] for s in (1, -1)
+                       for dr in ((0.0, THICK) if THICK > 0 else (0.0,))]
+                    + [s * v for v in xy_pl for s in (1, -1)]
+                    + [s * v for v in xy_cx for s in (1, -1)]))
     dmin = float(C.get("min_cell_frac") or 0.0) * res
 
     def merge(lines, keep=()):
@@ -381,7 +441,7 @@ def build(sim_path):
     full = sorted(set([-v for v in half] + list(half)))       # mirror of the half mesh: identical cells either way
     mesh.SetLines("x", half if SYM else full)
     mesh.SetLines("y", half if SYM_Y else full)
-    zg = sorted(set([float(z) for p in POLYS for z in p[1]] + z_pl))
+    zg = sorted(set([float(z) for p in POLYS for z in p[1]] + z_pl + z_cx))
     zl = graded(zg + [z_back, Z_AP + pad], min(zg) - m_f, Z_AP + m_f, (z_back, Z_AP + pad), keep=(z_back,))
     mesh.SetLines("z", zl)
     x_lines, y_lines, z_lines = mesh.GetLines("x"), mesh.GetLines("y"), mesh.GetLines("z")
@@ -410,12 +470,30 @@ def build(sim_path):
         cut.AddLinPoly(points=np.array(pts).T, norm_dir="z", elevation=-T_PL, length=T_AP, priority=20)
         if T_PL - T_AP > 1e-6:
             cut.AddCylinder([0, 0, -(T_PL - T_AP)], [0, 0, 0], 0.5 * float(PL["circ_diam"]), priority=20)
+    elif CX:
+        metal.AddCylinder([0, 0, 0.0], [0, 0, BS_T], R_IN + res / 2, priority=10)     # backshort disc
+        for z, ang in zip(CX["probe_z"], CX["angles"]):
+            ux, uy = np.cos(np.radians(ang)), np.sin(np.radians(ang))
+            metal.AddCylinder([ux * (R_IN - LP), uy * (R_IN - LP), z], [ux * (R_IN - GAP), uy * (R_IN - GAP), z],
+                              RW, priority=10)                                       # probe wire
     else:
         metal.AddRotPoly(points=np.array([[R_IN + w_in, R_IN + w_in, R_IN, R_IN], [z_back, 0.0, 0.0, z_back]]),
                          norm_dir="x", elevation=0, rot_axis="z", angle=[0, 2 * np.pi], priority=10)
     for p in POLYS:
         metal.AddRotPoly(points=np.array(p), norm_dir="x", elevation=0, rot_axis="z",
                          angle=[0, 2 * np.pi], priority=10)
+        if THICK > 0:                   # Minkowski sum with the segment [0, THICK] along r: the polygon shifted
+            r_, z_ = [float(v) for v in p[0]], [float(v) for v in p[1]]       # outward plus each swept edge
+            metal.AddRotPoly(points=np.array([[v + THICK for v in r_], z_]), norm_dir="x", elevation=0,
+                             rot_axis="z", angle=[0, 2 * np.pi], priority=10)
+            n_ = len(r_)
+            for i in range(n_):
+                j = (i + 1) % n_
+                if abs(z_[j] - z_[i]) < 1e-9:
+                    continue
+                metal.AddRotPoly(points=np.array([[r_[i], r_[j], r_[j] + THICK, r_[i] + THICK],
+                                                  [z_[i], z_[j], z_[j], z_[i]]]), norm_dir="x", elevation=0,
+                                 rot_axis="z", angle=[0, 2 * np.pi], priority=10)
 
     if PL:
         # WR port: openEMS puts the port's 'a' along x and 'b' along y, so the WR TE10 polarised along x (broad
@@ -427,6 +505,20 @@ def build(sim_path):
             raise RuntimeError("WR guide too short for the port (z %.2f > %.2f mm)" % (stop[2], -T_PL))
         port = FDTD.AddRectWaveGuidePort(0, start, stop, "z", WB * unit, WA * unit, "TE01", 1,
                                          local_origin=[-0.5 * WB, -0.5 * WA, start[2]])
+    elif CX:
+        # 50 Ω lumped port across the coaxial aperture (wall -> probe), probe 1; probe 2 ends on a matched 50 Ω load
+        # (the hybrid or the other receiver)
+        z0 = float(CX.get("z0_ohm") or 50.0)
+        loads = []
+        for k, (z, ang) in enumerate(zip(CX["probe_z"], CX["angles"])):
+            ux, uy = np.cos(np.radians(ang)), np.sin(np.radians(ang))
+            a = [ux * (R_IN - GAP) - abs(uy) * RW, uy * (R_IN - GAP) - abs(ux) * RW, z - RW]
+            b = [ux * R_IN + abs(uy) * RW, uy * R_IN + abs(ux) * RW, z + RW]
+            p_dir = "x" if abs(ux) > 0.5 else "y"
+            pr = FDTD.AddLumpedPort(k + 1, z0, a, b, p_dir, excite=1.0 if k == 0 else 0,
+                                    priority=20)
+            loads.append(pr)
+        port = loads[0]
     else:
         start = [0.0 if SYM else -R_IN, 0.0 if SYM_Y else -R_IN, z_lines[10]]
         stop = [R_IN, R_IN, z_lines[10] + 0.25 * lam0]
@@ -440,8 +532,8 @@ def build(sim_path):
     if SYM:
         nf2ff = FDTD.CreateNF2FFBox("nf2ff", nf_start, nf_stop, directions=[0, 1, 0 if SYM_Y else 1, 1, 0, 1],
                                     mirror=[1, 0, 2 if SYM_Y else 0, 0, 0, 0])
-    else:
-        nf2ff = FDTD.CreateNF2FFBox("nf2ff", nf_start, nf_stop, directions=[1, 1, 1, 1, 0, 1])
+    else:                                       # the z-min face is open behind a backshort (coax), not a guide
+        nf2ff = FDTD.CreateNF2FFBox("nf2ff", nf_start, nf_stop, directions=[1, 1, 1, 1, 1 if CX else 0, 1])
 
     if C.get("dump_fields"):
         try:
@@ -517,7 +609,7 @@ def main(post_only=False):
     except Exception:
         zin = np.full_like(s11, np.nan)
     pacc = 0.5 * np.real(port.uf_tot * np.conj(port.if_tot))       # accepted power (incident - reflected)
-    pacc = int(C.get("symmetry") or 1) * pacc                    # the port sees 1/2 or 1/4 of the guide                                             # the port sees one quarter of the aperture
+    pacc = int(C.get("symmetry_used") or C.get("symmetry") or 1) * pacc     # the port sees 1/2 or 1/4 of the guide
 
     center = [0, 0, m["Z_AP"] * unit]
     theta = np.arange(0.0, 180.0 + C["theta_step"] / 2, C["theta_step"])

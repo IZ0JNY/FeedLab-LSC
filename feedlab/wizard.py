@@ -27,10 +27,45 @@ class Dish:
     fD: float                 # prime f/D, or offset-equivalent f/D seen by the feed
     f_mm: float | None = None
     note: str = ""
+    # FeedLab LSC: the surface of the dish (solid or wire mesh), its accuracy and an optional central obstruction
+    surface: str = "solid"    # "solid" | "mesh"
+    mesh_mm: float | None = None   # mesh opening (side of the square hole)
+    wire_mm: float | None = None   # wire diameter
+    rms_mm: float | None = None    # surface accuracy (Ruze)
+    block_mm: float | None = None  # central obstruction (feed, support): None = the feed's own size
 
     @property
     def opening_deg(self) -> float:
         return 2 * reflector.half_angle_from_fD(self.fD)
+
+    def surface_losses_db(self, f_ghz: float) -> dict:
+        """Ruze and mesh losses at f (negative dB) and the power leaking through the mesh (0-1)."""
+        lam = wavelength_mm(f_ghz)
+        out = {"ruze": reflector.ruze_loss_db(self.rms_mm or 0.0, lam), "mesh": 0.0, "leak": 0.0}
+        if self.surface == "mesh" and self.mesh_mm and self.wire_mm:
+            out["mesh"] = reflector.mesh_loss_db(self.mesh_mm, self.wire_mm, lam)
+            out["leak"] = reflector.mesh_leakage(self.mesh_mm, self.wire_mm, lam)
+        return out
+
+
+# Typical values used when the user does not give them (Ivan: "valori medi"). EME practice on 23-6 cm
+# (UK Microwave Group "Microwave EME", W1GHZ antenna book, VE4MA/OK1DFC/OM6AA stations): prime focus dishes of
+# 2.4-3 m with f/D 0.35-0.45; offset dishes about 1.2 m, mostly on 6 cm; mesh with 1/2" holes is fine on 23 cm,
+# 1/4" on 13 and 9 cm, 1/8" or solid on 6 cm; surface accuracy better than λ/16-λ/32.
+#   band GHz upper limit: prime Ø, offset Ø, f/D, mesh opening, wire Ø, rms
+_DISH_DEFAULTS = [
+    (1.8, dict(D_prime=3000.0, D_offset=1500.0, fD=0.40, mesh_mm=12.7, wire_mm=1.0, rms_mm=3.0)),
+    (2.8, dict(D_prime=2400.0, D_offset=1200.0, fD=0.40, mesh_mm=6.35, wire_mm=0.8, rms_mm=2.0)),
+    (4.5, dict(D_prime=2400.0, D_offset=1200.0, fD=0.40, mesh_mm=6.35, wire_mm=0.8, rms_mm=1.5)),
+    (99.0, dict(D_prime=1800.0, D_offset=1200.0, fD=0.40, mesh_mm=3.2, wire_mm=0.5, rms_mm=1.0)),
+]
+OFFSET_FD_DEFAULT = 0.6                   # f / width, the convention of offset dish makers
+
+
+def dish_defaults(f_ghz: float | None) -> dict:
+    """Typical dish values for the band (see _DISH_DEFAULTS)."""
+    f = f_ghz or 1.296
+    return dict(next(v for lim, v in _DISH_DEFAULTS if f <= lim))
 
 
 def dish_from_prime(D: float, fD: float | None = None, depth: float | None = None) -> Dish:
@@ -38,6 +73,26 @@ def dish_from_prime(D: float, fD: float | None = None, depth: float | None = Non
         f = reflector.focal_length_from_depth(D, depth)
         fD = f / D
     return Dish("prime", D, fD, fD * D)
+
+
+def fit_parabola(points) -> dict:
+    """Focal length from depths measured at several distances from the centre (KB2SA §6.1: measure the real dish,
+    the surface often differs from the nominal f/D). points = [(r_mm, depth_mm), ...] with the depth taken from a
+    straight edge laid across the rim (or any fixed line parallel to the aperture): depth = c − r²/(4f).
+    Least squares on [1, r²]; the residual is an estimate of the surface RMS error (axial)."""
+    import numpy as np
+    pts = [(float(r), float(h)) for r, h in points if r is not None and h is not None]
+    if len(pts) < 3 or len({round(abs(r), 3) for r, _ in pts}) < 2:
+        raise ValueError("almeno 3 punti, a distanze diverse dal centro")
+    r = np.array([abs(p[0]) for p in pts]); h = np.array([p[1] for p in pts])
+    A = np.column_stack([np.ones_like(r), -(r ** 2)])
+    (c, a), *_ = np.linalg.lstsq(A, h, rcond=None)
+    if a <= 0:
+        raise ValueError("i punti non descrivono una parabola concava: la profondità deve calare verso il bordo")
+    res = h - A @ np.array([c, a])
+    rms = float(np.sqrt(np.sum(res ** 2) / max(len(pts) - 2, 1)))
+    return {"f_mm": float(1 / (4 * a)), "depth_centre_mm": float(c), "rms_mm": rms, "n": len(pts),
+            "residuals_mm": [float(x) for x in res]}
 
 
 def dish_from_offset_tv(long_axis: float, short_axis: float, depth: float) -> Dish:
@@ -99,7 +154,7 @@ def _quick_eta(geo, fD_dish, block_ratio):
 
 
 DESIGN_GUIDE_ETA = {   # typical calculated efficiencies from W1GHZ/OE2IGL simulations (incl. xpol/phase)
-    "ve4ma": 0.77, "chaparral": 0.77, "skobelev": 0.79, "pickett_potter": 0.79, "w2imu_oe2igl": 0.78, "iz0jny": 0.785,
+    "ve4ma": 0.77, "chaparral": 0.77, "kb2sa": 0.76, "skobelev": 0.79, "pickett_potter": 0.79, "w2imu_oe2igl": 0.78, "iz0jny": 0.785,
     "large_w2imu": 0.78, "w2imu": 0.76, "open_circular": 0.65, "conical": 0.62, "rect_horn": 0.70,
     "diagonal_horn": 0.70,
 }
@@ -117,6 +172,8 @@ def recommend(dish: Dish, f_ghz: float, polarization: str = "linear", priority: 
     cands = []
 
     def add(kind, why, warn=(), **kw):
+        if kind not in geometry.FEED_TYPES:      # FeedLab LSC: only the feeds in its list
+            return
         try:
             geo = geometry.build(kind, f_ghz, fD=fD_feed, **kw) if kind not in geometry.RECT_KINDS else \
                 geometry.build_rect_kind(kind, f_ghz, fD_feed, kw.get("wg", "WR-90"))
@@ -158,6 +215,11 @@ def recommend(dish: Dish, f_ghz: float, polarization: str = "linear", priority: 
             (["ostruzione alta su parabola piccola"] if D_l < 12 else []), variant="super")
         add("chaparral", ["3 anelli bassi 0.2×0.2λ: 78% @ f/D 0.35; adatto a f/D < 0.33"],
             ["simulazione rapida non disponibile: usare openEMS"], variant="best" if fD >= 0.3 else "deep_dish")
+        if 0.3 <= fD <= 0.42:
+            add("kb2sa", ["un choke profondo (Ø ≈ 2 λ, λ/2): ottimizzato per il G/T EME su f/D 0.35 (KB2SA 2024, CST)",
+                          "l'arretramento del choke si regola col sole/cielo freddo per la tua f/D"],
+                ["simulazione rapida non disponibile (choke): usare openEMS"]
+                + (["ostruzione alta su parabola piccola"] if D_l < 12 else []))
         add("open_circular", ["semplicissimo, ostruzione minima per parabole < 10 λ"], ["F/B scarso, ~10 punti sotto i choke"])
         if D_l > 40:
             for c in cands:
@@ -181,7 +243,7 @@ def recommend(dish: Dish, f_ghz: float, polarization: str = "linear", priority: 
         if hi_freq and c.kind in geometry.CHOKE_KINDS:
             c.score -= 0.05
             c.warnings.append("anelli sottili difficili oltre 70 GHz (OE2IGL: cavity feed o Pickett-Potter)")
-        if tools == "sheet" and c.kind not in ("rect_horn", "diagonal_horn", "open_circular", "w2imu"):
+        if tools == "sheet" and c.kind not in ("rect_horn", "diagonal_horn", "open_circular", "w2imu", "ve4ma", "chaparral", "kb2sa"):
             c.score -= 0.03
             c.warnings.append("richiede tornio")
         if priority == "gt" and c.kind in ("large_w2imu", "skobelev", "pickett_potter"):

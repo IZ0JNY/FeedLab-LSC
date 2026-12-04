@@ -70,6 +70,27 @@ def solid(geo) -> "object":
                 z0 = t - h.cb_depth                  # body is never cut (if it covers a head, geometry warns)
                 body = body.cut(cq.Workplane("XY").workplane(offset=z0).center(h.x, h.y)
                                 .circle(h.cb_dia / 2).extrude(h.cb_depth))
+    if geo.params.get("backshort"):        # FeedLab LSC: the base is a closed plate (backshort), not a ring
+        t = float(geo.params.get("flange_thickness", 2.0))
+        body = body.union(cq.Workplane("XY").circle(geo.r_input + 1e-3).extrude(t))
+    body = coax_holes(geo, body)
+    return body
+
+
+def coax_holes(geo, body):
+    """FeedLab LSC: connector holes in the input guide wall, drilled radially (along the probe): the centre hole
+    for the PTFE and the 4 fixing holes of the square flange (tap drill: the screws thread into the wall)."""
+    holes = getattr(geo, "coax_holes", None) or []
+    if not holes:
+        return body
+    cq = _cq()
+    t = float(geo.params.get("wall", 1.0))
+    reach = geo.r_input + t + 5.0
+    for h in holes:
+        cut = cq.Workplane("YZ").center(0.0, h["z"]).circle(h["centre_diam"] / 2).extrude(reach)
+        for u, v in h["fix"]:
+            cut = cut.union(cq.Workplane("YZ").center(u, h["z"] + v).circle(h["tap_drill"] / 2).extrude(reach))
+        body = body.cut(cut.rotate((0, 0, 0), (0, 0, 1), h["angle_deg"]))
     return body
 
 

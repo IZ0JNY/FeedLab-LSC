@@ -57,6 +57,14 @@ def test_existing_folder_is_reported_and_output_kept():
     assert "italian.AlreadyThere=" in iss and "english.AlreadyThere=" in iss
     assert "CustomMessage('AlreadyThere')" in iss and "function InitializeSetup" in iss and "wpReady" in iss
     assert "WizardSilent" in iss                      # silent installs/updates never stop on the question
-    assert "{6E3F2A41-9B0C-4E5D-A7C2-2F1E0D5B8C47}_is1" in iss and "AppId={{6E3F2A41-9B0C-4E5D-A7C2-2F1E0D5B8C47}" in iss
+    assert "{00404F43-465F-4BFB-8AF1-FDC0DAC38670}_is1" in iss and "AppId={{00404F43-465F-4BFB-8AF1-FDC0DAC38670}" in iss
     wiped = [l for l in iss.splitlines() if l.startswith("Type: filesandordirs")]
     assert wiped and all("output" not in l for l in wiped)
+
+
+def test_own_identity_next_to_feedlab():
+    """FeedLab LSC installs next to FeedLab: another AppId, folder, registry key and taskbar id."""
+    iss = (ROOT / "windows" / "feedlab.iss").read_text(encoding="utf-8-sig")
+    assert "6E3F2A41-9B0C-4E5D-A7C2-2F1E0D5B8C47" not in iss          # FeedLab's AppId
+    assert "DefaultDirName={localappdata}\Programs\FeedLab-LSC" in iss and 'Subkey: "Software\FeedLab-LSC"' in iss
+    assert 'AppUserModelID: "IZ0JNY.FeedLabLSC"' in iss and "OutputBaseFilename=FeedLab-LSC-Setup-" in iss

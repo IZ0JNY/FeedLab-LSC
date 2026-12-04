@@ -1,4 +1,4 @@
-"""Example: feed designs for an offset dish (f/D eq. 0.7) on 10-134 GHz and efficiency curves."""
+"""Example: feed designs for an offset dish (f/D eq. 0.7) on 23/13/9/6 cm and efficiency curves."""
 import math
 import numpy as np
 import matplotlib
@@ -8,7 +8,7 @@ import matplotlib.pyplot as plt
 from feedlab import horns, patterns, efficiency, reflector, waveguide
 
 OPENING = 2 * reflector.half_angle_from_fD(0.70)      # full opening angle for f/D 0.7
-for band in ("3cm", "1.2cm", "6mm", "4mm", "2.5mm", "2mm"):
+for band in ("23 cm", "13 cm", "9 cm", "6 cm"):
     f = waveguide.HAM_BANDS_GHZ[band]
     print("=" * 70)
     print(horns.w2imu(f, fD=0.70))
