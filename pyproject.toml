@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "feedlab-lsc"
-version = "0.1.0"
+version = "0.2.0"
 description = "Design and analysis of parabolic-dish feeds for 23/13/9/6 cm EME (1.2-6 GHz) (W1GHZ / OE2IGL methods)"
 readme = "README.md"
 license = {text = "GPL-3.0-or-later"}
