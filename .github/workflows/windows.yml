@@ -288,6 +288,11 @@ jobs:
           ls -la
           files=(FeedLab-LSC-Setup-*.exe FeedLab-LSC-*-portable.zip FeedLab-LSC-*-x86_64.AppImage)
           if gh release view "$tag" > /dev/null 2>&1; then
+            # a release made from the GitHub site together with the tag: give it the title and the notes of
+            # windows/RELEASE_NOTES.md when it has none (notes written by hand are kept)
+            if [ -z "$(gh release view "$tag" --json body --jq .body)" ]; then
+              gh release edit "$tag" --title "FeedLab LSC $tag per Windows e Linux" --notes-file ../notes.md
+            fi
             # never overwrite published files: only add the ones the release does not have yet
             # (e.g. the Linux packages of a version first published for Windows only)
             have=$(gh release view "$tag" --json assets --jq '.assets[].name')
