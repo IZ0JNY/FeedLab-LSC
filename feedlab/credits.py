@@ -108,13 +108,29 @@ def render(st, header: bool = True) -> None:
     st.markdown(f"Software sviluppato da **{AUTHOR}**  \n"
                 f"✉️ [{EMAIL}](mailto:{EMAIL}) · GitHub: [{REPO.split('//')[1]}]({REPO})")
     from . import donate, i18n
-    _btn = donate.buttons_html(i18n.get_lang())
-    if _btn:
-        st.subheader("☕ Offrimi un caffè")
-        st.markdown(donate.TEXT_IT)
-        st.markdown(_btn, unsafe_allow_html=True)
-    # the sponsors list lives only on GitHub (SPONSORS.md), so it is updated without a new version of FeedLab
-    st.markdown(f"🏅 [Elenco degli sponsor su GitHub]({donate.SPONSORS_URL})")
+    _lang = i18n.get_lang()
+    if donate.account():   # «Sostieni FeedLab» box: choose the level below, then the big PayPal button above
+        _key = "donate_box_tab" if header else "donate_box_dlg"
+        st.markdown(donate.BOX_CSS.format(key=_key), unsafe_allow_html=True)
+        _en = _lang == "en"
+        with st.container(key=_key):
+            st.markdown(f"**💙 {donate.TITLE_EN if _en else donate.TITLE_IT}**  \n"
+                        f"{donate.TEXT_EN if _en else donate.TEXT_IT}")
+            _btn = st.empty()
+            _lv = donate.levels(_lang)
+            _sk = _key + "_level"
+            if st.session_state.get(_sk) not in range(len(_lv)):
+                st.session_state[_sk] = len(_lv) - 1          # Platinum = free amount
+            st.caption(donate.TIERS_EN if _en else donate.TIERS_IT)
+            for _j, _col in enumerate(st.columns(len(_lv), gap="small")):
+                with _col:      # coloured feed of the metal + its button: click = choose the level
+                    _sel = _j == st.session_state[_sk]
+                    st.markdown(f'<div class="feedlab-feed">{donate.feed_svg(_lv[_j][0], _sel)}'
+                                f'<div><b>{_lv[_j][2]}</b></div></div>', unsafe_allow_html=True)
+                    st.button(_lv[_j][1], key=f"{_sk}_{_j}", type="primary" if _sel else "secondary",
+                              use_container_width=True, on_click=st.session_state.__setitem__, args=(_sk, _j))
+            _i = st.session_state[_sk]
+            _btn.link_button(donate.button_label(_lv[_i][1], _lv[_i][2], _lang), donate.url(_lv[_i][3]), type="primary")
     st.subheader("Licenza")
     st.markdown(f"{COPYRIGHT}  \nFeedLab è software libero: puoi ridistribuirlo e modificarlo secondo i termini della "
                 f"[{LICENSE_NAME}]({LICENSE_URL}), pubblicata dalla Free Software Foundation. "

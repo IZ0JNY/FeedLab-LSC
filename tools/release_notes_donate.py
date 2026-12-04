@@ -21,19 +21,18 @@ MARK = "<!-- feedlab-donate -->"
 
 
 def badges(account: str) -> str:
-    """One row of small bilingual buttons: «Alluminio · Aluminium», «Ottone · Brass» …"""
+    """One row of small bilingual buttons with the amount: «Alluminio · Aluminium 5 €» … «Platino · Platinum»"""
     out = []
     for it, en, colour, amount in donate.TIERS:
-        label = f"{it} · {en}"
+        label = f"{it} · {en} {amount} €" if amount else f"{it} · {en}"
         img = f"https://img.shields.io/badge/{quote(label, safe='')}-{colour.lstrip('#')}?logo=paypal&logoColor=white"
         out.append(f"[![Sponsor {label}]({img})]({donate.url(amount, account)})")
     return " ".join(out)
 
 
 def donate_section(account: str) -> str:
-    return (f"{MARK}\n---\n\n### ☕ Offrimi un caffè / Buy me a coffee\n\n"
-            f"{donate.TEXT_IT}  \n*{donate.TEXT_EN}*\n\n{badges(account)}\n\n"
-            f"🏅 [Sponsor / Sponsors]({donate.SPONSORS_URL})\n")
+    return (f"{MARK}\n---\n\n### 💙 Sostieni FeedLab / Support FeedLab\n\n"
+            f"{donate.TEXT_IT}  \n*{donate.TEXT_EN}*\n\n{badges(account)}\n")
 
 
 def with_donate(notes: str, account: str) -> str:

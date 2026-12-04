@@ -31,16 +31,17 @@ def test_no_account_nothing_shown(monkeypatch):
 def test_credits_buttons_amounts_hidden():
     for lang in ("it", "en"):
         h = donate.buttons_html(lang, ACC)
-        assert h.count("<a ") == 6 and "€" not in h and ">☕ " in h
-    assert "Platinum" in donate.buttons_html("en", ACC) and "Platino" in donate.buttons_html("it", ACC)
+        assert h.count("<a ") == 6 and ">☕ " in h
+    assert "Platinum (any amount)" in donate.buttons_html("en", ACC) and "Platino (importo libero)" in donate.buttons_html("it", ACC)
+    assert "Aluminium €5" in donate.buttons_html("en", ACC) and "Oro 100 €" in donate.buttons_html("it", ACC)
     assert i18n.tr(donate.TEXT_IT, "en") == donate.TEXT_EN
 
 
 def test_release_notes():
     out = rn.with_donate("# Note", ACC)
     for it, en, _c, _a in donate.TIERS:
-        assert f"[![Sponsor {it} · {en}]" in out
-    assert out.count("](https://www.paypal.com") == 6 and "€" not in out
+        assert f"[![Sponsor {it} · {en}" in out
+    assert out.count("](https://www.paypal.com") == 6 and "Oro · Gold 100 €" in out
     twice = rn.with_donate(rn.with_donate(out, "a@example.com"), "b@example.com")
     assert twice.count(rn.MARK) == 1 and "a%40example.com" not in twice
 
@@ -59,5 +60,21 @@ def test_sponsors_only_on_github():
     from feedlab import credits
     assert not hasattr(credits, "SPONSORS")
     assert (Path(__file__).resolve().parent.parent / "SPONSORS.md").exists()
-    assert donate.SPONSORS_URL.endswith("/SPONSORS.md")
-    assert i18n.tr("Elenco degli sponsor su GitHub", "en") == "List of sponsors on GitHub"
+    assert "SPONSORS" not in rn.with_donate("# Note", ACC)          # no mention of donors (Ivan, 1.1.0)
+
+
+def test_credits_levels_and_button():
+    for lang in ("it", "en"):
+        lv = donate.levels(lang)
+        assert [a for *_x, a in lv] == [5, 10, 20, 50, 100, None]      # Platinum = free amount (last, default)
+        assert [m for m, *_x in lv] == [it for it, _e, _c, _a in donate.TIERS]
+        for m, *_x in lv:
+            assert "<svg" in donate.feed_svg(m) and donate.METAL[m][0] in donate.feed_svg(m)
+            assert "Gradient" not in donate.feed_svg(m)                 # dropped by the Streamlit sanitizer
+    assert donate.levels("it")[-1][1:3] == ("Platino", "offerta libera")
+    assert donate.levels("en")[-1][1:3] == ("Platinum", "any amount") and donate.levels("en")[2][1:3] == ("Copper", "€20")
+    assert donate.button_label("Oro", "100 €") == "💳 Dona con PayPal (Oro, 100 €)"
+    assert "amount" not in donate.url(donate.levels()[-1][3], ACC)
+    for it, en in ((donate.BUTTON_IT, donate.BUTTON_EN), (donate.TITLE_IT, donate.TITLE_EN),
+                   (donate.TIERS_IT, donate.TIERS_EN), (donate.FREE_LEVEL_IT, donate.FREE_LEVEL_EN)):
+        assert i18n.tr(it, "en") == en
