@@ -279,6 +279,23 @@ def sun_flux_at(f_ghz: float, s_88: float, s_154: float) -> float:
     return s_88 * (f_ghz / RSTN_GHZ[0]) ** a
 
 
+RSTN_LSC_GHZ = (1.415, 2.695, 4.995)   # RSTN frequencies inside or next to the FeedLab LSC range (1.2-6 GHz)
+
+
+def sun_flux_interp(f_ghz: float, values: dict) -> float | None:
+    """Sun flux (SFU) at f from RSTN values {GHz: SFU}: power law (log-log) between the two nearest frequencies,
+    extended with the outer pair below the lowest or above the highest."""
+    pts = sorted((float(k), float(v)) for k, v in values.items() if v and v > 0)
+    if not pts:
+        return None
+    if len(pts) == 1:
+        return pts[0][1]
+    i = next((j for j in range(1, len(pts)) if f_ghz <= pts[j][0]), len(pts) - 1)
+    (f1, s1), (f2, s2) = pts[i - 1], pts[i]
+    a = math.log(s2 / s1) / math.log(f2 / f1)
+    return s1 * (f_ghz / f1) ** a
+
+
 def t_ant_from_cold_ground(y_db: float, t_rx: float, t_ground: float = 290.0) -> float:
     """Antenna temperature on the cold sky from Y = P(ground or absorber) / P(cold sky)."""
     return (t_ground + t_rx) / 10 ** (y_db / 10) - t_rx

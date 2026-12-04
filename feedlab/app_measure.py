@@ -21,7 +21,8 @@ st = i18n.wrap(_st)
 VERDICT_ICON = {"buono": "🟢", "discreto": "🟡", "scarso": "🔴"}
 # number widgets of the noise section: key -> default (also restored from a project file)
 NOISE_KEYS = {"el": 40.0, "nf": None, "line": 0.1, "tg": 290.0, "zen": None, "rms": 0.1, "y_cold": None,
-              "y_sun": None, "flux_mode": "f", "flux": None, "s88": None, "s154": None}
+              "y_sun": None, "flux_mode": "f", "flux": None, "s88": None, "s154": None,
+              "s1415": None, "s2695": None, "s4995": None}
 
 
 def _T(tpl: str, **kw) -> str:
@@ -44,8 +45,8 @@ def restore_widgets(S) -> None:
     S["meas_cable"] = (m.get("s11") or {}).get("cable_loss_db", 0.0)
 
 
-def _guide(section: str):
-    with st.expander("📘 Come fare la misura"):
+def _guide(section: str, title: str = "📘 Come fare la misura"):
+    with st.expander(title):
         _st.markdown(GUIDE[section]["en" if i18n.get_lang() == "en" else "it"])
 
 
@@ -302,6 +303,7 @@ def _num(label, key, lo, hi, step, fmt="%.2f", help=None):
 
 def _noise_section(S, geo, dish, f0, sim_pattern):
     _guide("noise")
+    _guide("tuning", "🎯 Regolare feed e choke col Sole e il cielo freddo")
     m = _meas(S)
     saved = m.get("noise") or {}
     defaults = {**NOISE_KEYS, "nf": 1.0 if f0 < 30 else 3.0 if f0 < 80 else 8.0,
@@ -328,18 +330,20 @@ def _noise_section(S, geo, dish, f0, sim_pattern):
                               help="vuoto se non misurato")
     mode = st.radio("Flusso solare", ["f", "rstn"], horizontal=True, key="meas_flux_mode",
                     format_func=lambda v: {"f": "Alla mia frequenza (SFU)",
-                                           "rstn": "Interpolato da RSTN 8.8 e 15.4 GHz"}[v])
+                                           "rstn": "Interpolato da RSTN 1415, 2695 e 4995 MHz"}[v])
     c = st.columns(2, vertical_alignment="bottom")
     if mode == "f":
         flux = c[0].number_input(_T("Flusso solare a {f:g} GHz (SFU)", f=f0), 1.0, 100000.0, step=1.0, format="%.0f",
                                  key="meas_flux")
     else:
-        s88 = c[0].number_input("Flusso a 8.8 GHz (SFU)", 1.0, 100000.0, step=1.0, format="%.0f", key="meas_s88")
-        s154 = c[1].number_input("Flusso a 15.4 GHz (SFU)", 1.0, 100000.0, step=1.0, format="%.0f", key="meas_s154")
-        flux = measure.sun_flux_at(f0, s88, s154) if s88 and s154 else None
+        c = st.columns(3, vertical_alignment="bottom")
+        vals = {fg: c[i].number_input(_T("Flusso a {m} MHz (SFU)", m=f"{fg * 1000:.0f}"), 1.0, 100000.0, step=1.0,
+                                      format="%.0f", key=f"meas_s{fg * 1000:.0f}")
+                for i, fg in enumerate(measure.RSTN_LSC_GHZ)}
+        flux = measure.sun_flux_interp(f0, vals) if sum(1 for v in vals.values() if v) >= 2 else None
         if flux:
             st.caption(_T("Flusso stimato a {f:g} GHz: {s:.0f} SFU", f=f0, s=flux) + (
-                i18n.tr(" (estrapolato oltre 15.4 GHz: incertezza maggiore)") if f0 > 15.4 else ""))
+                " (" + i18n.tr("estrapolato oltre 4995 MHz: incertezza maggiore") + ")" if f0 > 4.995 else ""))
     m["noise"] = {k: S.get(f"meas_{k}") for k in NOISE_KEYS}
     pat, src = sim_pattern()
     if pat is None:

@@ -226,6 +226,23 @@ def ve4ma(f_ghz: float, variant: str = "super") -> Design:
                   [note, "posizione dell'anello: avanti → f/D maggiore, indietro → f/D minore", "≥6 punti di contatto o fondo del choke spesso λ/4"])
 
 
+def kb2sa(f_ghz: float) -> Design:
+    """Round horn with one deep choke, optimised for G/T on a 1.9 m f/D 0.35 dish at 1296 MHz (KB2SA, «High
+    performance 1.9m station for 23cm EME», 2024, §8 and §8.1, CST): horn Ø 200 mm, choke Ø 460 mm (≈ 2 λ), choke
+    depth 110 mm (≈ λ/2), choke setback 30 mm behind the horn rim (KA1GT found 15 mm with sun/cold-sky tuning on
+    an f/D 0.33 dish). The setback is the dimension to tune for the dish f/D."""
+    lam = wavelength_mm(f_ghz)
+    horn, choke, dpt, back = 0.865, 1.99, 0.476, 0.13
+    return Design("KB2SA (1 choke)", f_ghz,
+                  {"horn_diam": horn * lam, "choke_diam": choke * lam, "ring_depth": dpt * lam,
+                   "ring_setback": back * lam, "outer_diam": choke * lam},
+                  "KB2SA, 'High performance 1.9m station for 23cm EME', 2024, §8-8.1",
+                  ["ottimizzato per G/T su parabola f/D 0.35 (1,9 m, 23 cm); f/D 0.33-0.40",
+                   "l'arretramento del choke si regola per la f/D (KB2SA 30 mm, KA1GT 15 mm su f/D 0.33): "
+                   "sole/cielo freddo, passi di 5 mm",
+                   "il fuoco cade dentro il feed (KB2SA: 65 mm a 23 cm): regolare la posizione del feed"])
+
+
 def chaparral(f_ghz: float, variant: str = "best") -> Design:
     lam = wavelength_mm(f_ghz)
     v = {"best": (0.71, 3, 0.20, 0.20, 0.40, "78% calcolato @ f/D 0.35 (63-64% misurato)"),

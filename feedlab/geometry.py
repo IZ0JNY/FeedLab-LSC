@@ -24,6 +24,7 @@ FEED_TYPES = {
     "w2imu": "W2IMU dual-mode",
     "ve4ma": "VE4MA / Super-VE4MA (choke)",
     "chaparral": "Chaparral 3 anelli",
+    "kb2sa": "KB2SA, un choke profondo",
 }
 
 # feeds of FeedLab (10-134 GHz) that FeedLab LSC does not offer (PIANO_LSC.md, phase 1: W2IMU, VE4MA, Chaparral;
@@ -47,7 +48,7 @@ RECT_KINDS = {"rect_horn", "diagonal_horn"}
 # feeds built as axial-corrugated heads (8 axial slots on a stepped face): same drawing, editing and CAD rules
 CORRUGATED_KINDS = {"axial_corrugated"}
 # choke-ring feeds (horn + coaxial rings): same drawing and editing rules
-CHOKE_KINDS = {"ve4ma", "chaparral"}
+CHOKE_KINDS = {"ve4ma", "chaparral", "kb2sa"}
 # smooth W2IMU-type horns (input guide A, cone, aperture B, phasing cylinder C)
 W2IMU_KINDS = {"w2imu", "w2imu_oe2igl", "large_w2imu"}
 
@@ -829,15 +830,21 @@ def build(kind: str, f_ghz: float, *, fD: float | None = None, opening_deg: floa
                                      "flare_length": Lf, "input_length": Lin, "wall": t}, prof, t,
                        notes=["conico liscio: E/H diversi, correnti sul bordo (W1GHZ 6.4.1)"])
 
-    if kind in ("ve4ma", "chaparral"):
+    if kind in CHOKE_KINDS:
         if kind == "ve4ma":
             des = horns.ve4ma(f_ghz, kw.get("variant", "super"))
+            n_rings = 1
+        elif kind == "kb2sa":
+            des = horns.kb2sa(f_ghz)
             n_rings = 1
         else:
             des = horns.chaparral(f_ghz, kw.get("variant", "best"))
             n_rings = int(des.dims_mm["rings"])
         d = kw.get("horn_diam", des.dims_mm["horn_diam"])
-        w = kw.get("ring_width", des.dims_mm["ring_width"])
+        if "ring_width" in des.dims_mm:
+            w = kw.get("ring_width", des.dims_mm["ring_width"])
+        else:                                    # KB2SA gives the inner Ø of the choke: width = gap to the horn wall
+            w = kw.get("ring_width", max(des.dims_mm["choke_diam"] / 2 - d / 2 - t, 0.05 * lam))
         dep = kw.get("ring_depth", des.dims_mm["ring_depth"])
         back = kw.get("ring_setback", des.dims_mm["ring_setback"])
         L = kw.get("length", _input_len(f_ghz, d) * 1.5)

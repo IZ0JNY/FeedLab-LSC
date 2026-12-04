@@ -21,7 +21,7 @@ def test_wizard_offers_only_lsc_feeds():
         for d in (wizard.dish_from_prime(3000, 0.4), wizard.dish_from_prime(2400, 0.6),
                   wizard.dish_from_offset_fD(1200, 720, 0.0)):
             kinds = [x.kind for x in wizard.recommend(d, f, quick_sim=False)]
-            assert kinds and set(kinds) <= {"w2imu", "ve4ma", "chaparral"}, (f, d, kinds)
+            assert kinds and set(kinds) <= {"w2imu", "ve4ma", "chaparral", "kb2sa"}, (f, d, kinds)
     deep = [x.kind for x in wizard.recommend(wizard.dish_from_prime(3000, 0.4), 1.296, quick_sim=False)]
     assert {"ve4ma", "chaparral"} <= set(deep)
 

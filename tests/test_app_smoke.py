@@ -214,14 +214,14 @@ def test_measurements_tab_overlays_simulation(isolated):
 
 @pytest.mark.parametrize("lang", ["it", "en"])
 def test_only_lsc_feeds_in_feed_list(isolated, monkeypatch, lang):
-    """FeedLab LSC, phase 1: W2IMU, VE4MA and Chaparral only (no horns, no 10-134 GHz feeds)."""
+    """FeedLab LSC, phase 1: W2IMU, VE4MA, Chaparral and KB2SA only (no horns, no 10-134 GHz feeds)."""
     monkeypatch.setenv("FEEDLAB_LANG", lang)
     at = AppTest.from_file(str(ROOT / "feedlab_main.py"), default_timeout=600)
     at.run()
     k = next(s for s in at.selectbox if s.label in ("Tipo di feed", "Feed type"))
-    assert len(k.options) == 3, k.options
-    assert [n for n in ("W2IMU", "VE4MA", "Chaparral") if any(o.startswith(n) for o in k.options)] == \
-        ["W2IMU", "VE4MA", "Chaparral"], k.options
+    assert len(k.options) == 4, k.options
+    assert [n for n in ("W2IMU", "VE4MA", "Chaparral", "KB2SA") if any(o.startswith(n) for o in k.options)] == \
+        ["W2IMU", "VE4MA", "Chaparral", "KB2SA"], k.options
     assert not [o for o in k.options if re.search(r"\bhorn\b|tromba", o, re.I)], k.options
     assert not at.exception, _errors(at)
 
@@ -337,3 +337,29 @@ def test_project_from_feedlab_out_of_band_is_refused(isolated, monkeypatch):
     assert not at.exception, _errors(at)
     assert not any("Progetto aperto" in s.value for s in at.success)
     assert at.session_state["f_ghz"] != 10.368
+
+
+def test_kb2sa_feed_rx_chain_and_measured_dish(isolated):
+    """KB2SA ideas: the one-choke feed, struts and probe isolation in the coaxial tab (stored for the G/T), the dish
+    measured by points, and the W2IMU Lab showing the struts and second-probe noise in Tsys."""
+    at = AppTest.from_file(str(ROOT / "feedlab_main.py"), default_timeout=600)
+    at.run()
+    _start(at, feed="kb2sa")
+    assert not at.exception, _errors(at)
+    assert any("non sa calcolare i choke" in w.value for w in at.warning)
+    at.radio(key="coax_ports").set_value(2).run()
+    at.number_input(key="rxc_iso_db").set_value(14.0).run()
+    assert not at.exception, _errors(at)
+    rc = at.session_state["rx_chain"]
+    assert rc["iso_db"] == 14.0 and rc["struts_n"] == 4 and rc["strut_mat"] == "metal"
+    assert any("Con 14 dB di isolamento" in w.value for w in at.warning)
+    assert any("Ogni 0,1 dB tra la sonda" in i.value for i in at.info)
+    at.radio(key="dish_known").set_value("Punti misurati").run()
+    assert not at.exception, _errors(at)
+    assert any("Focale" in s.value and "f/D" in s.value for s in at.success)
+    next(s for s in at.selectbox if s.label == "Tipo di feed").select("w2imu").run()
+    assert not at.exception, _errors(at)
+    cap = " ".join(c.value for c in at.caption)
+    assert "rumore della seconda sonda" in cap and "supporti del feed" in cap
+    from feedlab import geometry
+    geometry.COAX.update(connector="auto", ports=1)

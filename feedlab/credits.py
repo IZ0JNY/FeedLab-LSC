@@ -36,6 +36,13 @@ TECH_SOURCES = [
     ("P. D. Potter (1963), H. M. Pickett et al. (1984), Skobelev", "horn dual-mode", "", ""),
     ("Kumar, Barry VE4MA, Wohlleben (Chaparral), G3RPE, Granet", "feed a choke, tromba rettangolare per f/D, Cassegrain/Gregorian",
      "", ""),
+    ("Bill KB2SA", "*High performance 1.9m station for 23cm EME* (2024)",
+     "feed a un choke profondo, arretramento del choke, supporti del feed, isolamento delle sonde, perdita sonda → LNA, "
+     "posizione del feed in RX e TX, taratura col sole e col cielo freddo", ""),
+    ("T. Y. Otoshi (JPL)", "*Radio Frequency Transmission Through Wire Mesh*, Artech House 2008",
+     "trasmissione e perdita delle parabole a rete", ""),
+    ("J. W. M. Baars", "*The Paraboloidal Reflector Antenna in Radio Astronomy and Communication*, Springer 2007",
+     "ombra e diffusione dei supporti del feed", ""),
     ("J. Ruze (1966), Hammerstad & Bekkadal", "perdita per errori di superficie, rugosità e perdite ohmiche", "", ""),
     ("Al W5LUA", "*The Excitement & Challenges of 24 GHz EME* (2012), con i calcolatori VK3UM",
      "feed W2IMU modificato a 24 GHz, perdita di percorso EME, rumore di Sole e Luna, assorbimento atmosferico", ""),

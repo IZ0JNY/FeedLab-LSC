@@ -937,6 +937,9 @@ with st.sidebar:
                             if S.get(f"coax_cu_{k}") is not None} or S.get("coax_custom")
     else:
         S["coax_custom"] = None
+    # feed struts and isolation between the two probes, for the G/T (feedlab.rxchain), set in the same tab
+    if all(S.get(f"rxc_{k}") is not None for k in ("struts_n", "strut_w_mm", "strut_mat", "iso_db")):
+        S["rx_chain"] = {k: S[f"rxc_{k}"] for k in ("struts_n", "strut_w_mm", "strut_mat", "iso_db")}
     geometry.COAX.update(connector=S.get("coax_con") or "auto", ports=int(S.get("coax_ports") or 1),
                          flange=S.get("coax_flange"), custom=S.get("coax_custom"))
     # base of the feed: round disc or square like the waveguide flange (WR-90, WR-75, WR-42… have square flanges)
@@ -1071,7 +1074,7 @@ def _project_snapshot():
     """Plain copy of what the project file needs (the build runs in a background thread)."""
     keys = ["f_ghz", "dish", "feed_kind", "material", "overrides", "wall", "base_t", "base_shape", "wr_wg", "mount_cfg",
             "mount_ui", "plate_rf", "fd_design", "ill_mode", "ill_taper", "ill_goal", "outer_mode", "outer_fillet",
-            "lab_scenario", "measurements", "coax_con", "coax_ports", "coax_flange", "coax_custom"]
+            "lab_scenario", "measurements", "coax_con", "coax_ports", "coax_flange", "coax_custom", "rx_chain"]
     return {k: S.get(k) for k in keys}
 
 
@@ -1155,6 +1158,41 @@ def _apply_project(p: dict):
     _am.restore_widgets(S)
     S["cands"] = None
 
+def _dish_from_points(D, _dd, _bt):
+    """Prime-focus dish from depths measured at several radii (least-squares parabola, wizard.fit_parabola)."""
+    st.caption("Appoggia un'asta dritta sul bordo, attraverso il centro, e misura la profondità della superficie a "
+               "varie distanze dal centro (anche su due o tre diametri diversi). FeedLab trova la parabola che passa "
+               "meglio per i punti: focale, f/D e quanto la superficie si scosta.")
+    key = f"dish_pts_{_bt}"
+    if key not in S:                             # an example from the typical dish of the band, to overwrite
+        f0 = _dd["fD"] * D
+        import pandas as _pd
+        S[key] = _pd.DataFrame([{"r": round(D / 2 * k, 0), "h": round((D / 2) ** 2 / (4 * f0) * (1 - k * k), 1)}
+                                for k in (0.0, 0.25, 0.5, 0.75, 0.95)])
+    rows = st.data_editor(S[key], num_rows="dynamic", key=f"{key}_ed", width="stretch",
+                          column_config={"r": st.column_config.NumberColumn(i18n.tr("Dal centro (mm)"), width="small",
+                                                                            min_value=0.0, format="%.0f"),
+                                         "h": st.column_config.NumberColumn(i18n.tr("Profondità (mm)"), width="small",
+                                                                            min_value=0.0, format="%.1f")})
+    pts = [(r_["r"], r_["h"]) for r_ in rows.to_dict("records")
+           if all(isinstance(r_.get(k_), (int, float)) and math.isfinite(r_[k_]) for k_ in ("r", "h"))]
+    try:
+        fit = wizard.fit_parabola(pts)
+    except ValueError as e:
+        st.warning(i18n.tr(str(e)))
+        return None
+    d = wizard.dish_from_prime(D, fit["f_mm"] / D)
+    d.note = _T("parabola misurata a punti: {n} punti, f = {f:.0f} mm", n=fit["n"], f=fit["f_mm"])
+    lam = wavelength_mm(S.f_ghz) if S.f_ghz else None
+    st.success(_T("Focale {f:.0f} mm · f/D {fd:.3f} · profondità al centro {c:.1f} mm · scarto dei punti dalla "
+                  "parabola {r:.1f} mm RMS", f=fit["f_mm"], fd=fit["f_mm"] / D, c=fit["depth_centre_mm"], r=fit["rms_mm"])
+               + (f" (λ/{lam / fit['rms_mm']:.0f})" if lam and fit["rms_mm"] > 0.05 else ""))
+    if fit["n"] >= 5 and fit["rms_mm"] >= 0.05:
+        st.caption(_T("Lo scarto dei punti (misura compresa) è una stima per eccesso della precisione della superficie: "
+                      "se non conosci l'RMS puoi usarlo qui sotto ({r:.1f} mm).", r=fit["rms_mm"]))
+    return d
+
+
 # ---------------------------------------------------------------- 1 wizard
 with tabs[0]:
     st.header("Scegli il feed migliore per la tua parabola")
@@ -1202,13 +1240,16 @@ with tabs[0]:
                 dish = wizard.dish_from_offset_fD(D, f, h)
         else:
             D = _dn("Diametro (mm)", 100.0, 20000.0, _dd["D_prime"], name="D")
-            mode = st.radio("Conosco", ["f/D", "Focale", "Profondità al centro"], horizontal=True, key="dish_known")
+            mode = st.radio("Conosco", ["f/D", "Focale", "Profondità al centro", "Punti misurati"], horizontal=True,
+                            key="dish_known")
             if mode == "f/D":
                 fD = _dn("f/D", 0.2, 2.0, _dd["fD"], 0.01, name="fD")
                 dish = wizard.dish_from_prime(D, fD)
             elif mode == "Focale":
                 fl = _dn("Focale (mm)", 20.0, 40000.0, round(_dd["fD"] * D), name="fl")
                 dish = wizard.dish_from_prime(D, fl / D)
+            elif mode == "Punti misurati":
+                dish = _dish_from_points(D, _dd, _bt)
             else:
                 dp = _dn("Profondità (mm)", 1.0, 5000.0, round(D / (16 * _dd["fD"]), 1), name="dp")
                 dish = wizard.dish_from_prime(D, depth=dp)
@@ -1922,8 +1963,10 @@ with tabs[2], contextlib.suppress(_Skip):
                         m=i18n.tr("taper scelto" if _ii[3] == "taper" else "automatica"), t=_ii[1], fd=_ii[0], f0=_ii[2]))
     kind = S.feed_kind
     if kind not in explore.TUNABLE:
-        st.warning("Il laboratorio interattivo usa il simulatore rapido: disponibile per guida aperta, W2IMU, "
-                   "Large W2IMU, Skobelev, Pickett-Potter e Dual-Flare. Per VE4MA, Chaparral e corrugato assiale usa openEMS.")
+        st.warning("Il laboratorio interattivo usa il simulatore rapido, che non sa calcolare i choke: qui funziona per "
+                   "il W2IMU. Per VE4MA, Chaparral e KB2SA cambia le quote in 📐 Progetto feed e verificale con openEMS: "
+                   "lo «sweep di un parametro» prova da solo più valori di arretramento, profondità e larghezza del "
+                   "choke e Ø della tromba.")
     else:
         dish = S.dish or wizard.dish_from_prime(600, 0.6)
         lam = wavelength_mm(S.f_ghz)
@@ -1937,11 +1980,13 @@ with tabs[2], contextlib.suppress(_Skip):
                                    key="lab_sc_nf")
             line = c[3].number_input("Perdita linea (dB)", 0.0, 10.0, 0.1, 0.05, key="lab_sc_line",
                                      help="perdita della linea feed → LNA (RX) o PA → feed (TX)")
-            rms = c[4].number_input("RMS superficie (mm)", 0.0, 3.0, 0.1, 0.01, key="lab_sc_rms")
+            rms = c[4].number_input("RMS superficie (mm)", 0.0, 3.0, float(min(dish.rms_mm or 0.1, 3.0)), 0.01,
+                                    key="lab_sc_rms", help="dalla scheda Parabola; qui si può cambiare per il calcolo")
             azen = c[5].number_input("Att. zenitale (dB)", 0.0, 10.0, 0.1 if S.f_ghz < 20 else 0.3 if S.f_ghz < 60 else 1.0, 0.05,
                                      key="lab_sc_azen")
+        from feedlab import rxchain as _rxc
         sc = explore.Scenario(dish.kind, dish.D_mm, dish.fD, max(elev, 1), noise.receiver_temp(nf), azen, 290.0, rms, line,
-                              material=S.material)
+                              material=S.material, **_rxc.extras(dish, S.get("rx_chain"), S.get("coax_ports") or 1))
         S["lab_scenario"] = {"elev_deg": float(max(elev, 1)), "nf_db": float(nf), "line_loss_db": float(line),
                              "rms_mm": float(rms), "zenith_db": float(azen)}
         sc_t = tuple(sc.__dict__.values())
@@ -1993,6 +2038,16 @@ with tabs[2], contextlib.suppress(_Skip):
                           "delle perdite (feed + linea) {ln:.1f} K + preamplificatore {r:.1f} K (NF {nf:.2f} dB). "
                           "G/T = G − 10·log10(Tsys).", s=_ts["sys"], a0=_ts["t_ant"], l=_ts["loss_db"], a=_ts["ant"],
                           ln=_ts["line"], r=_ts["rx"], nf=nf))
+            _extra = []
+            if _ts.get("struts"):
+                _extra.append(_T("supporti del feed: +{k:.1f} K in antenna, efficienza ×{e:.3f}", k=_ts["struts"],
+                                 e=_ts["struts_eff"]))
+            if _ts.get("leak"):
+                _extra.append(_T("rete della parabola: passa {p:.2f}% della potenza (vede il terreno)", p=100 * _ts["leak"]))
+            if _ts.get("iso"):
+                _extra.append(_T("rumore della seconda sonda attraverso l'isolamento: +{k:.1f} K", k=_ts["iso"]))
+            if _extra:
+                st.caption(" · ".join(_extra) + " · " + i18n.tr("(si impostano nelle schede Parabola e 🔌 Ingresso coassiale)"))
         m[0].metric("Δ S/N", f"{snr:+.2f} dB", help="TX: ΔG · RX: Δ(G/T) · EME: ΔG+Δ(G/T)")
         met(m[1], "Efficienza", 100 * cur.eta, 100 * base.eta, "{:.1f}", "%")
         met(m[2], "Guadagno", cur.gain_dbi, base.gain_dbi, "{:.2f}", "dBi")
@@ -2246,6 +2301,71 @@ def _screw_advice(plv, gfeed, d, system):
                 + "\n\n" + "\n".join("- " + x for x in lines))
 
 
+def _rx_chain_section(geo, lau):
+    """Feed struts, isolation between the two probes and the cable from the probe to the LNA: what they cost in
+    G/T (feedlab.rxchain; KB2SA, «High performance 1.9m station for 23cm EME», 2024)."""
+    from feedlab import rxchain as _rxc
+    dish = S.dish or wizard.dish_from_prime(600, 0.6)
+    lam = wavelength_mm(S.f_ghz)
+    st.divider()
+    st.subheader("Supporti del feed e isolamento delle sonde (per il G/T)")
+    st.caption("I supporti del feed fanno ombra sulla parabola e riflettono un po' di rumore del terreno; con due "
+               "sonde, il carico (o la linea TX) dell'altra porta entra in ricezione attenuato dall'isolamento. "
+               "FeedLab li mette nel G/T del Laboratorio, dell'analisi openEMS e del file di progetto.")
+    _d = {**_rxc.default_chain(dish.kind), **(S.get("rx_chain") or {})}
+    for k_ in ("struts_n", "strut_w_mm", "strut_mat", "iso_db"):
+        S.setdefault(f"rxc_{k_}", _d[k_])
+    q = st.columns(4, vertical_alignment="bottom")
+    n_ = q[0].number_input("Supporti (n.)", 0, 8, step=1, key="rxc_struts_n",
+                           help="0 = nessuno (feed sostenuto dal centro, o braccio dell'offset fuori dal fascio)")
+    w_ = q[1].number_input("Larghezza dei supporti (mm)", 0.0, 200.0, step=1.0, key="rxc_strut_w_mm",
+                           help="Ø del tubo, o il lato visto dalla parabola")
+    _mats = {"metal": i18n.tr("metallo"), "fiberglass": i18n.tr("vetroresina"), "none": i18n.tr("nessuno")}
+    m_ = q[2].selectbox("Materiale", list(_mats), format_func=lambda k: _mats[k], key="rxc_strut_mat")
+    iso_ = q[3].number_input("Isolamento tra le sonde (dB)", 5.0, 60.0, step=1.0, key="rxc_iso_db",
+                             disabled=lau.ports != 2, help="si usa solo con 2 sonde; si misura con un VNA tra le due porte")
+    stx = _rxc.Struts(int(n_), float(w_), m_)
+    eff_db = 10 * math.log10(max(stx.efficiency(dish.D_mm), 1e-9))
+    rows = [(i18n.tr("Ombra dei supporti sulla parabola"), f"{100 * stx.area_ratio(dish.D_mm):.2f} %"),
+            (i18n.tr("Guadagno perso per l'ombra"), f"{eff_db:.2f} dB"),
+            (i18n.tr("Rumore del terreno riflesso dai supporti"), f"+{stx.noise_K(dish.D_mm):.1f} K")]
+    if lau.ports == 2:
+        rows.append((i18n.tr("Rumore dell'altra porta (290 K) attraverso l'isolamento"),
+                     f"+{_rxc.isolation_noise_K(float(iso_)):.1f} K"))
+    st.table({"Dato": [a for a, _ in rows], "Valore": [b for _, b in rows]})
+    if m_ == "metal" and n_:
+        st.caption("Supporti in vetroresina fanno molta meno ombra e meno rumore (KB2SA, §6.4: circa 3 K in meno "
+                   "su 1,9 m a 23 cm). Il metallo va bene se sottile e lontano dal fascio.")
+    if lau.ports == 2 and float(iso_) < 20:
+        st.warning(_T("Con {i:.0f} dB di isolamento l'altra porta aggiunge {k:.0f} K: su un sistema EME silenzioso "
+                      "è più di 1 dB di sensibilità persa (KB2SA, §8.6: 14 dB → 12 K). Punta ad almeno 20-25 dB.",
+                      i=float(iso_), k=_rxc.isolation_noise_K(float(iso_))))
+
+    st.subheader("Cavo tra la sonda e il preamplificatore")
+    sc_d = {"elev_deg": 30.0, "nf_db": 1.0 if S.f_ghz < 30 else 3.0, "zenith_db": 0.1, "line_loss_db": 0.0,
+            **(S.get("lab_scenario") or {})}
+    t_rx = noise.receiver_temp(sc_d["nf_db"])
+    t_ant = None
+    try:
+        sc = explore.Scenario(dish.kind, dish.D_mm, dish.fD, max(sc_d["elev_deg"], 1), t_rx, sc_d["zenith_db"], 290.0,
+                              float(dish.rms_mm or 0.1), 0.0, material=S.material,
+                              **_rxc.extras(dish, S.get("rx_chain"), lau.ports))
+        t_ant = lab_eval(S.feed_kind, S.f_ghz, tuple(sc.__dict__.values()), (), S.wall, _fd_design()).t_ant
+    except Exception:
+        _diag.log_exc("antenna temperature for the probe cable table")
+    src = i18n.tr("antenna di questo feed") if t_ant else i18n.tr("valore tipico, il feed non ha il modello rapido")
+    t_ant = float(t_ant or 40.0)
+    steps = (0.05, 0.1, 0.2, 0.3, 0.5)
+    st.table({i18n.tr("Perdita sonda → LNA (dB)"): [f"{x:.2f}" for x in steps],
+              i18n.tr("Rumore aggiunto (K)"): [f"+{_rxc.loss_noise_K(x):.1f}" for x in steps],
+              i18n.tr("G/T perso (dB)"): [f"−{_rxc.gt_cost_of_loss_db(x, t_ant, t_rx):.2f}" for x in steps]})
+    st.info(_T("**Ogni 0,1 dB tra la sonda e il preamplificatore costa {c:.2f} dB di G/T** (T antenna {ta:.0f} K, "
+               "{src}; preamplificatore {tr:.0f} K, NF {nf:.2f} dB). Metti l'LNA direttamente sul connettore del feed, "
+               "con il relè coassiale migliore che hai e niente adattatori o cavi in mezzo: KB2SA ha misurato "
+               "≈ 1 dB di sensibilità per 0,1 dB di relè e connettori.",
+               c=_rxc.gt_cost_of_loss_db(0.1, t_ant, t_rx), ta=t_ant, src=src, tr=t_rx, nf=sc_d["nf_db"]))
+
+
 with tabs[6], contextlib.suppress(_Skip):
     _need()
     st.header("🔌 Ingresso coassiale")
@@ -2349,6 +2469,7 @@ with tabs[6], contextlib.suppress(_Skip):
         if lau.ports == 2:
             st.info(i18n.tr("Polarizzazione circolare: le due sonde vanno a un ibrido 90° esterno (porte RHCP e LHCP); "
                             "i cavi tra sonde e ibrido devono avere la stessa lunghezza elettrica."))
+        _rx_chain_section(geo, lau)
 
 # ---------------------------------------------------------------- credits
 # ---------------------------------------------------------------- project outputs

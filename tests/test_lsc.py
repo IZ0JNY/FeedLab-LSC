@@ -13,7 +13,7 @@ BANDS = [1.296, 2.32, 2.304, 3.4, 5.76]
 def test_bands_and_free_range():
     assert sorted(HAM_BANDS_GHZ.values()) == sorted(BANDS)
     assert (F_MIN_GHZ, F_MAX_GHZ) == (1.2, 6.0)
-    assert set(geometry.FEED_TYPES) == {"w2imu", "ve4ma", "chaparral"}
+    assert set(geometry.FEED_TYPES) == {"w2imu", "ve4ma", "chaparral", "kb2sa"}
 
 
 @pytest.mark.parametrize("f", BANDS)
@@ -24,7 +24,7 @@ def test_sheet_wall_and_backshort(f):
     assert g.params["backshort"] is True and g.params["flange_thickness"] == geometry.backshort_default(f)
 
 
-@pytest.mark.parametrize("kind,fD", [("w2imu", 0.6), ("ve4ma", 0.4), ("chaparral", 0.35)])
+@pytest.mark.parametrize("kind,fD", [("w2imu", 0.6), ("ve4ma", 0.4), ("chaparral", 0.35), ("kb2sa", 0.35)])
 @pytest.mark.parametrize("f", BANDS)
 @pytest.mark.parametrize("ports", [1, 2])
 def test_probe_position_and_guide_length(kind, fD, f, ports):
@@ -88,7 +88,7 @@ def test_mesh_loss_and_leakage():
     lam23, lam6 = wavelength_mm(1.296), wavelength_mm(5.76)
     assert -0.15 < reflector.mesh_loss_db(12.7, 1.0, lam23) < -0.05            # 1/2" mesh is fine on 23 cm
     assert reflector.mesh_leakage(12.7, 1.0, lam6) > 0.2                         # ... and useless on 6 cm
-    assert reflector.mesh_loss_db(3.2, 0.5, lam6) > -0.05
+    assert reflector.mesh_loss_db(3.2, 0.5, lam6) > -0.08                        # Otoshi: 1/8" on 6 cm ≈ −0.06 dB
     assert reflector.mesh_loss_db(6.35, 0.8, lam6) > reflector.mesh_loss_db(12.7, 0.8, lam6)
 
 
@@ -155,3 +155,80 @@ def test_openems_model_is_fed_by_the_coaxial_probe(tmp_path, ports, sym_used):
     assert openems_sim.effective_symmetry(g, 4) == sym_used
     bare = geometry.build("w2imu", 10.368, fD=0.6)                     # FeedLab band: no coax, TE11 as before
     assert openems_sim.geometry_payload(bare)["coax"] == {} and openems_sim.effective_symmetry(bare, 4) == 4
+
+
+def test_otoshi_mesh_formula():
+    # T. Y. Otoshi, square mesh: attenuation 20·log10(λ / (2 g ln(1/(1 − e^(−πd/g))))) → 1/2" mesh, 1 mm wire,
+    # 23 cm ≈ 15.6 dB (about 3% of the power goes through)
+    t = reflector.mesh_transmission_db(12.7, 1.0, wavelength_mm(1.296))
+    assert 14 < t < 17
+    assert reflector.mesh_transmission_db(6.35, 1.0, 230) > t                  # smaller holes leak less
+
+
+def test_rxchain_kb2sa_values():
+    from feedlab import rxchain
+    assert abs(rxchain.isolation_noise_K(14) - 11.5) < 0.5                     # KB2SA §8.6: 14 dB → ≈ 12 K
+    assert rxchain.isolation_noise_K(None) == 0
+    assert abs(rxchain.loss_noise_K(0.1) - 6.8) < 0.2                           # 0.1 dB → ≈ 7 K
+    assert 0.8 < rxchain.gt_cost_of_loss_db(0.1, 12.0, 15.0) < 1.1              # KB2SA §5.2: ≈ 1 dB on a quiet system
+    s = rxchain.Struts(4, 25, "metal")
+    assert 2.0 < s.noise_K(1900) < 5.0                                          # ≈ 3 K on 1.9 m (KB2SA §6.4)
+    assert rxchain.Struts(4, 25, "fiberglass").noise_K(1900) < 0.5
+    assert 0.9 < s.efficiency(1900) < 1.0
+    x = rxchain.extras(wizard.dish_from_prime(3000, 0.4), {"iso_db": 20.0}, ports=2)
+    assert x["struts_n"] == 4 and x["port_iso_db"] == 20.0
+    assert rxchain.extras(wizard.dish_from_prime(3000, 0.4), None, ports=1)["port_iso_db"] is None
+
+
+def test_rxchain_lowers_gt():
+    from feedlab import explore, noise
+    base = dict(dish_kind="prime", D_mm=3000, fD=0.4, t_rx_K=noise.receiver_temp(0.3))
+    r0 = explore.evaluate("w2imu", 1.296, explore.Scenario(**base), with_s11=False)
+    r1 = explore.evaluate("w2imu", 1.296, explore.Scenario(**base, mesh_mm=12.7, wire_mm=1.0, struts_n=4,
+                                                           strut_w_mm=25, strut_mat="metal", port_iso_db=14),
+                          with_s11=False)
+    assert r1.g_over_t < r0.g_over_t - 0.5 and r1.tsys["iso"] > 10 and r1.tsys["struts"] > 0
+
+
+def test_focus_scan_rx_differs_from_tx():
+    import math
+    from feedlab import deep_analysis as da, patterns
+    p = patterns.cosq_pattern(3.6)                                              # ≈ −11 dB at the rim of f/D 0.6
+    d = da.DishSpec(kind="prime", D_mm=1900, fD=0.6)
+    fo = da.focus_scan(p, 1.296, d, da.phase_center(p, 0.6, wavelength_mm(1.296), 0)["d_lambda"])
+    assert not fo["edge"]
+    assert fo["best_rx_mm"] < fo["best_tx_mm"]                                  # RX: closer to the dish, less spill
+    assert fo["tx_drop_10mm_db"] >= 0 and fo["rx_cost_at_tx_db"] >= 0
+    assert all(math.isfinite(v) for v in fo["gain_fit"])
+
+
+def test_fit_parabola_from_points():
+    f = 1200.0
+    pts = [(r, 1500 ** 2 / (4 * f) - r * r / (4 * f)) for r in (0, 300, 600, 900, 1200, 1450)]
+    fit = wizard.fit_parabola(pts)
+    assert abs(fit["f_mm"] - f) < 0.5 and fit["rms_mm"] < 1e-6
+    noisy = [(r, h + (1.0 if i % 2 else -1.0)) for i, (r, h) in enumerate(pts)]
+    assert abs(wizard.fit_parabola(noisy)["f_mm"] - f) < 30 and wizard.fit_parabola(noisy)["rms_mm"] > 0.5
+    with pytest.raises(ValueError):
+        wizard.fit_parabola([(0, 10), (100, 9)])
+
+
+def test_kb2sa_feed_dimensions():
+    lam = wavelength_mm(1.296)
+    g = geometry.build("kb2sa", 1.296, fD=0.35)
+    p = g.params
+    assert p["rings"] == 1 and abs(p["horn_diam"] - 200) < 2                    # KB2SA §8: horn Ø 200 mm
+    assert abs(p["horn_diam"] + 2 * (p["wall"] + p["ring_width"]) - 460) < 2    # choke Ø 460 mm (inner)
+    assert abs(p["ring_depth"] - 110) < 2 and abs(p["ring_setback"] - 0.13 * lam) < 0.1
+    assert "kb2sa" in [c.kind for c in wizard.recommend(wizard.dish_from_prime(1900, 0.35), 1.296, quick_sim=False)]
+
+
+@pytest.mark.parametrize("kind", ["ve4ma", "chaparral", "kb2sa"])
+def test_choke_sweep_parameters_for_openems(kind):
+    from feedlab import explore
+    assert kind not in explore.TUNABLE                                         # no fast model: the Lab says so
+    g = geometry.build(kind, 1.296, fD=0.35)
+    for k, _, _ in explore.OEMS_TUNABLE[kind]:
+        v = float(g.params[explore.PARAM_FROM_GEOM[k]])
+        g2 = geometry.build(kind, 1.296, fD=0.35, **{k: v * 1.1})
+        assert abs(float(g2.params[explore.PARAM_FROM_GEOM[k]]) - v * 1.1) < 1e-6

@@ -75,6 +75,26 @@ def dish_from_prime(D: float, fD: float | None = None, depth: float | None = Non
     return Dish("prime", D, fD, fD * D)
 
 
+def fit_parabola(points) -> dict:
+    """Focal length from depths measured at several distances from the centre (KB2SA §6.1: measure the real dish,
+    the surface often differs from the nominal f/D). points = [(r_mm, depth_mm), ...] with the depth taken from a
+    straight edge laid across the rim (or any fixed line parallel to the aperture): depth = c − r²/(4f).
+    Least squares on [1, r²]; the residual is an estimate of the surface RMS error (axial)."""
+    import numpy as np
+    pts = [(float(r), float(h)) for r, h in points if r is not None and h is not None]
+    if len(pts) < 3 or len({round(abs(r), 3) for r, _ in pts}) < 2:
+        raise ValueError("almeno 3 punti, a distanze diverse dal centro")
+    r = np.array([abs(p[0]) for p in pts]); h = np.array([p[1] for p in pts])
+    A = np.column_stack([np.ones_like(r), -(r ** 2)])
+    (c, a), *_ = np.linalg.lstsq(A, h, rcond=None)
+    if a <= 0:
+        raise ValueError("i punti non descrivono una parabola concava: la profondità deve calare verso il bordo")
+    res = h - A @ np.array([c, a])
+    rms = float(np.sqrt(np.sum(res ** 2) / max(len(pts) - 2, 1)))
+    return {"f_mm": float(1 / (4 * a)), "depth_centre_mm": float(c), "rms_mm": rms, "n": len(pts),
+            "residuals_mm": [float(x) for x in res]}
+
+
 def dish_from_offset_tv(long_axis: float, short_axis: float, depth: float) -> Dish:
     r = reflector.offset_from_tv_measurements(long_axis, short_axis, depth)
     g = r["geometry"]
@@ -134,7 +154,7 @@ def _quick_eta(geo, fD_dish, block_ratio):
 
 
 DESIGN_GUIDE_ETA = {   # typical calculated efficiencies from W1GHZ/OE2IGL simulations (incl. xpol/phase)
-    "ve4ma": 0.77, "chaparral": 0.77, "skobelev": 0.79, "pickett_potter": 0.79, "w2imu_oe2igl": 0.78, "iz0jny": 0.785,
+    "ve4ma": 0.77, "chaparral": 0.77, "kb2sa": 0.76, "skobelev": 0.79, "pickett_potter": 0.79, "w2imu_oe2igl": 0.78, "iz0jny": 0.785,
     "large_w2imu": 0.78, "w2imu": 0.76, "open_circular": 0.65, "conical": 0.62, "rect_horn": 0.70,
     "diagonal_horn": 0.70,
 }
@@ -195,6 +215,11 @@ def recommend(dish: Dish, f_ghz: float, polarization: str = "linear", priority: 
             (["ostruzione alta su parabola piccola"] if D_l < 12 else []), variant="super")
         add("chaparral", ["3 anelli bassi 0.2×0.2λ: 78% @ f/D 0.35; adatto a f/D < 0.33"],
             ["simulazione rapida non disponibile: usare openEMS"], variant="best" if fD >= 0.3 else "deep_dish")
+        if 0.3 <= fD <= 0.42:
+            add("kb2sa", ["un choke profondo (Ø ≈ 2 λ, λ/2): ottimizzato per il G/T EME su f/D 0.35 (KB2SA 2024, CST)",
+                          "l'arretramento del choke si regola col sole/cielo freddo per la tua f/D"],
+                ["simulazione rapida non disponibile (choke): usare openEMS"]
+                + (["ostruzione alta su parabola piccola"] if D_l < 12 else []))
         add("open_circular", ["semplicissimo, ostruzione minima per parabole < 10 λ"], ["F/B scarso, ~10 punti sotto i choke"])
         if D_l > 40:
             for c in cands:
@@ -218,7 +243,7 @@ def recommend(dish: Dish, f_ghz: float, polarization: str = "linear", priority: 
         if hi_freq and c.kind in geometry.CHOKE_KINDS:
             c.score -= 0.05
             c.warnings.append("anelli sottili difficili oltre 70 GHz (OE2IGL: cavity feed o Pickett-Potter)")
-        if tools == "sheet" and c.kind not in ("rect_horn", "diagonal_horn", "open_circular", "w2imu", "ve4ma", "chaparral"):
+        if tools == "sheet" and c.kind not in ("rect_horn", "diagonal_horn", "open_circular", "w2imu", "ve4ma", "chaparral", "kb2sa"):
             c.score -= 0.03
             c.warnings.append("richiede tornio")
         if priority == "gt" and c.kind in ("large_w2imu", "skobelev", "pickett_potter"):

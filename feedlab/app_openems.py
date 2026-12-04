@@ -345,7 +345,7 @@ def _new_section(S, geo, dish):
                            "interne restano dove sono).").format(t=float(geo.params.get("wall") or 0), d=_th))
     sweep = None
     if mode == "Sweep di un parametro":
-        tun = explore.TUNABLE.get(geo.kind)
+        tun = explore.OEMS_TUNABLE.get(geo.kind)
         if not tun:
             st.info("Per questo feed lo sweep parametrico non è disponibile.")
             return
@@ -357,6 +357,10 @@ def _new_section(S, geo, dish):
         lo = c[0].number_input("Da", value=round(base * (1 - span / 2), 3), key="oems_lo")
         hi = c[1].number_input("A", value=round(base * (1 + span / 2), 3), key="oems_hi")
         n = c[2].number_input("Valori", 2, 15, 5, key="oems_n")
+        if key == "ring_setback":
+            st.caption(i18n.tr("L'arretramento del choke (dal bordo della tromba all'apertura del choke) si regola "
+                               "per la f/D della parabola: KB2SA ha trovato 30 mm in CST, KA1GT 15 mm col sole su una "
+                               "f/D 0,33. Guarda il G/T dei risultati a confronto."))
         sweep = (key, labels[key], list(np.linspace(lo, hi, int(n))))
     f_lo, f_hi = f0 * (1 - bw / 100), f0 * (1 + bw / 100)
     ffs = list(np.linspace(f_lo, f_hi, nff)) if nff > 1 else [f0]
@@ -508,7 +512,8 @@ def _dish_inputs(S, dish, geo):
         f = geo.f_ghz
         nf = c[0].number_input("NF LNA (dB)", 0.1, 20.0, 1.0 if f < 30 else 3.0 if f < 80 else 8.0, 0.1, key="da_nf")
         azen = c[1].number_input("Att. zenitale (dB)", 0.0, 10.0, 0.1 if f < 20 else 0.3 if f < 60 else 1.0, 0.05, key="da_az")
-        rms = c[2].number_input("RMS superficie (mm)", 0.0, 3.0, 0.1, 0.01, key="da_rms")
+        rms = c[2].number_input("RMS superficie (mm)", 0.0, 3.0, float(min(getattr(dish, "rms_mm", None) or 0.1, 3.0)),
+                                0.01, key="da_rms")
         line = c[3].number_input("Perdita linea (dB)", 0.0, 10.0, 0.1, 0.05, key="da_line")
     ohm = 0.0
     if not isinstance(geo, geometry.RectHornGeometry):
@@ -516,7 +521,63 @@ def _dish_inputs(S, dish, geo):
         if mat:
             ohm = materials.feed_ohmic_loss_db(geo.staircase(wavelength_mm(f) / 10), f, mat)
     blk = geo.blockage_diameter() if kind == "prime" else 0.0
-    return deep_analysis.DishSpec(kind, D, fD, elev, nf, azen, rms, line + ohm, block_diam_mm=blk)
+    from . import rxchain
+    rx = rxchain.extras(dish, S.get("rx_chain"), S.get("coax_ports") or 1)
+    if kind != dish.kind and not S.get("rx_chain"):        # typical struts follow the dish type chosen here
+        rx.update({k: v for k, v in rxchain.extras(type(dish)(kind, D, fD), None, S.get("coax_ports") or 1).items()
+                   if k.startswith("strut")})
+    return deep_analysis.DishSpec(kind, D, fD, elev, nf, azen, rms, line + ohm, block_diam_mm=blk, **rx)
+
+
+def _rx_and_focus(d0):
+    """Tsys breakdown (struts, mesh, second probe) and the feed position for receive and for transmit (KB2SA §6.5)."""
+    ts = d0.get("tsys") or {}
+    if ts:
+        parts = [i18n.tr("antenna {a:.1f} K").format(a=ts["ant"])]
+        if ts.get("struts"):
+            parts.append(i18n.tr("di cui supporti {k:.1f} K").format(k=ts["struts"] * ts["ant"] / max(ts["t_ant"], 1e-9)))
+        if ts.get("iso"):
+            parts.append(i18n.tr("seconda sonda {k:.1f} K").format(k=ts["iso"]))
+        parts += [i18n.tr("perdite {k:.1f} K").format(k=ts["line"]), i18n.tr("preamplificatore {k:.1f} K").format(k=ts["rx"])]
+        tail = []
+        if ts.get("leak"):
+            tail.append(i18n.tr("rete: passa {p:.2f}% della potenza").format(p=100 * ts["leak"]))
+        if ts.get("struts_eff", 1) < 1:
+            tail.append(i18n.tr("ombra dei supporti: guadagno ×{e:.3f}").format(e=ts["struts_eff"]))
+        st.caption(" · ".join([f"**Tsys {ts['sys']:.1f} K** = " + " + ".join(parts)] + tail))
+    fo = d0.get("focus")
+    if not fo:
+        return
+    with st.expander("📍 Posizione del feed: ricezione e trasmissione", expanded=False):
+        st.caption("Il feed si sposta lungo l'asse attorno al centro di fase. Avvicinandolo alla parabola vede il bordo "
+                   "sotto un angolo più largo (meno spillover verso il terreno caldo, quindi meno rumore), ma la fase "
+                   "si sfuoca: per questo il punto migliore in ricezione (G/T massimo) non coincide con quello in "
+                   "trasmissione (G massimo). Posizione = distanza del fuoco della parabola dal piano dell'apertura del "
+                   "feed (+ = fuoco davanti all'apertura).")
+        c = st.columns(3)
+        c[0].metric("Migliore in RX (G/T)", f"{fo['best_rx_mm']:+.1f} mm",
+                    help=i18n.tr("−{d:.2f} dB a 10 mm").format(d=fo["rx_drop_10mm_db"]))
+        c[1].metric("Migliore in TX (G)", f"{fo['best_tx_mm']:+.1f} mm",
+                    help=i18n.tr("−{d:.2f} dB a 10 mm").format(d=fo["tx_drop_10mm_db"]))
+        c[2].metric("Distanza RX ↔ TX", f"{abs(fo['best_rx_mm'] - fo['best_tx_mm']):.1f} mm")
+        fig = go.Figure()
+        y0g, y0t = max(fo["gain_fit"]), max(fo["gt_fit"])
+        fig.add_trace(go.Scatter(x=fo["fit_mm"], y=np.array(fo["gain_fit"]) - y0g, name="G (TX)"))
+        fig.add_trace(go.Scatter(x=fo["fit_mm"], y=np.array(fo["gt_fit"]) - y0t, name="G/T (RX)"))
+        fig.add_trace(go.Scatter(x=fo["pos_mm"], y=np.array(fo["gain_dbi"]) - y0g, mode="markers", showlegend=False,
+                                 marker=dict(size=4, color="#1f77b4")))
+        fig.add_trace(go.Scatter(x=fo["pos_mm"], y=np.array(fo["g_over_t_db"]) - y0t, mode="markers", showlegend=False,
+                                 marker=dict(size=4, color="#ff7f0e")))
+        for x, col in ((fo["best_tx_mm"], "#1f77b4"), (fo["best_rx_mm"], "#ff7f0e")):
+            fig.add_vline(x=x, line_dash="dot", line_color=col)
+        fig.update_layout(height=320, xaxis_title=i18n.tr("posizione del fuoco (mm)"), yaxis_title=i18n.tr("dB dal massimo"),
+                          margin=dict(t=30, b=30))
+        st.plotly_chart(fig, width="stretch")
+        st.caption(i18n.tr("Stando nel punto TX si perdono {a:.2f} dB di G/T; nel punto RX {b:.2f} dB di guadagno. "
+                           "Sulla parabola si regola col sole o col cielo freddo (scheda 🧪 Misure, guida alla taratura): "
+                           "passi di 10 mm.").format(a=fo["rx_cost_at_tx_db"], b=fo["tx_cost_at_rx_db"])
+                   + (" " + i18n.tr("L'ottimo cade al bordo dell'intervallo provato (±λ/2): il centro di fase è lontano "
+                                    "dall'apertura.") if fo.get("edge") else ""))
 
 
 def _results_section(S, geo, dish, polar_fig):
@@ -638,6 +699,8 @@ def _results_section(S, geo, dish, polar_fig):
                f"{a['pc_spread_mm']:.2f} mm" + (f" · P irr./P acc. {sph['rad_eff']:.3f} · scostamento BOR1 {sph['bor_dev_db']:.2f} dB"
                                                 if sph else "") + f" · mesh {(r.mesh.get('cells') or 0) / 1e6:.2f} M celle, "
                f"{_fmt_time(r.timing.get('total_s'))}")
+
+    _rx_and_focus(d0)
 
     _dd = f"FeedLab_deep_{r.meta.get('kind')}"
     _dn = _filenames.pick(st, _dd, "oems_deep")

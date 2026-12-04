@@ -5,7 +5,7 @@ from feedlab import cad, flanges, geometry, wizard
 def test_rx_objective_prefers_low_noise_feeds():
     d = wizard.dish_from_prime(3000, 0.4)
     rx = wizard.recommend(d, 1.296, priority="rx", quick_sim=False)
-    assert rx and all(c.kind in ("ve4ma", "chaparral") for c in rx)
+    assert rx and all(c.kind in ("ve4ma", "chaparral", "kb2sa") for c in rx)
     assert all(c.kind != "open_circular" for c in rx)
 
 

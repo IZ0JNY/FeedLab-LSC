@@ -128,3 +128,12 @@ def test_project_keeps_the_measurements():
     p["inputs"].pop("measurements")
     project.apply(S, p)
     assert S["measurements"] == {}              # a project without measurements does not keep the old ones
+
+
+def test_sun_flux_lsc_rstn_frequencies():
+    v = {1.415: 60, 2.695: 90, 4.995: 140}
+    assert measure.sun_flux_interp(2.695, v) == pytest.approx(90)
+    assert measure.sun_flux_interp(1.296, v) < 60                    # below 1415 MHz: the 1415-2695 law
+    assert 90 < measure.sun_flux_interp(3.4, v) < 140
+    assert measure.sun_flux_interp(5.76, v) > 140                    # extended with the 2695-4995 pair
+    assert measure.sun_flux_interp(2.32, {2.695: 90}) == 90

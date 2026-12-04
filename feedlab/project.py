@@ -22,7 +22,7 @@ AUTO_FILE = "feedlab_project.json"         # the open design, kept up to date fo
 INPUT_KEYS = ["f_ghz", "feed_kind", "material", "wall", "base_t", "base_shape", "wr_wg", "mount_cfg", "mount_ui",
               "plate_rf", "fd_design", "ill_mode", "ill_taper", "ill_goal", "outer_mode", "outer_fillet", "lab_scenario",
               "measurements", "coax_con", "coax_ports", "coax_flange",
-              "coax_custom"]
+              "coax_custom", "rx_chain"]
 
 
 def _clean(o):
@@ -57,9 +57,12 @@ def build(S, geo, fd_design: float, with_sweep: bool = True) -> dict:
     f = float(S["f_ghz"])
     d = S["dish"]
     kind = S["feed_kind"]
-    sc_d = {**default_scenario(f), **(S.get("lab_scenario") or {})}
+    from . import rxchain
+    sc_d = {**default_scenario(f), **({"rms_mm": float(d.rms_mm)} if getattr(d, "rms_mm", None) else {}),
+            **(S.get("lab_scenario") or {})}
+    rx = rxchain.extras(d, S.get("rx_chain"), S.get("coax_ports") or 1)
     sc = explore.Scenario(d.kind, d.D_mm, d.fD, max(sc_d["elev_deg"], 1), noise.receiver_temp(sc_d["nf_db"]),
-                          sc_d["zenith_db"], 290.0, sc_d["rms_mm"], sc_d["line_loss_db"], material=S["material"])
+                          sc_d["zenith_db"], 290.0, sc_d["rms_mm"], sc_d["line_loss_db"], material=S["material"], **rx)
     over = dict((S.get("overrides") or {}).get(kind, {}))
     out = {"format": FORMAT, "schema": SCHEMA, "app_version": __version__,
            "created_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -95,7 +98,7 @@ def build(S, geo, fd_design: float, with_sweep: bool = True) -> dict:
     pl = plate_of(S, f)
     if pl is not None:
         out["plate"] = pl
-    out["openems"] = openems_runs(kind, f, d, sc_d)
+    out["openems"] = openems_runs(kind, f, d, sc_d, rx)
     return _clean(out)
 
 
@@ -134,7 +137,7 @@ def plate_of(S, f):
         return {"wg": wg, "error": str(e)}
 
 
-def openems_runs(kind: str, f: float, dish=None, sc: dict | None = None) -> list[dict]:
+def openems_runs(kind: str, f: float, dish=None, sc: dict | None = None, rx: dict | None = None) -> list[dict]:
     """Finished openEMS simulations of this feed type and band found on this PC, with the dish results
     computed from their full-wave pattern (same formulas as the fast simulator)."""
     try:
@@ -150,7 +153,7 @@ def openems_runs(kind: str, f: float, dish=None, sc: dict | None = None) -> list
                 try:
                     sc = sc or default_scenario(f)
                     spec = deep_analysis.DishSpec(dish.kind, dish.D_mm, dish.fD, sc["elev_deg"], sc["nf_db"],
-                                                  sc["zenith_db"], sc["rms_mm"], sc["line_loss_db"])
+                                                  sc["zenith_db"], sc["rms_mm"], sc["line_loss_db"], **(rx or {}))
                     a = deep_analysis.analyze(deep_analysis.load(Path(j["dir"]) / "results.json"), spec)
                     det = a["f0_detail"]
                     row.update(f0_ghz=a["f0"], s11=a["s11"], gain_dbi=det["gain_dbi"], g_over_t=det["g_over_t_db"],
@@ -205,7 +208,7 @@ def load_auto() -> dict | None:
 DESIGN_KEYS = ("wall_in", "base_t_in", "mount_sys", "base_shape_band", "base_prev", "band_sel", "f_other",
                "material_sel", "dish_src", "dish_maker", "cands", "fullwave", "ill_info", "opt",
                "pdf", "step", "stl", "plate_pdf", "plate_step", "cmp_cur_data", "cmp_cur_sig")
-DESIGN_PREFIXES = ("in_", "adv_", "mount_scheme_", "lab_", "meas_", "wr_wg_", "dish_model_", "plate_w_", "coax_cu_")
+DESIGN_PREFIXES = ("in_", "adv_", "mount_scheme_", "lab_", "meas_", "wr_wg_", "dish_model_", "plate_w_", "coax_cu_", "rxc_")
 
 
 def reset_design(S) -> None:
@@ -220,6 +223,8 @@ def _seed_widgets(S) -> None:
     (and keep) the values of the project just opened instead of their defaults."""
     for k, v in (S.get("coax_custom") or {}).items():          # connector flange measured by the user
         S[f"coax_cu_{k}"] = v
+    for k, v in (S.get("rx_chain") or {}).items():             # feed struts and probe isolation (G/T)
+        S[f"rxc_{k}"] = v
     mu = S.get("mount_ui") or {}
     wg = S.get("wr_wg")
     if mu.get("system"):
