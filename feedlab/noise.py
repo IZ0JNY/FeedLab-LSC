@@ -167,3 +167,57 @@ def small_source_y_db(y_ref_db: float, source_size: float, reference_size: float
     filling the beam, gives Y ≈ Y_ref·(θ_source/θ_ref)² (Jupiter 44" with a 400" beam vs new Moon 0.33 dB
     → 0.004 dB). Valid for small Y (linear in dB)."""
     return y_ref_db * (source_size / reference_size) ** 2
+
+
+# ------------------------------------------------------------------ antenna temperature from the whole pattern
+# Sky and ground brightness against the zenith angle (0-180°, 1° steps) of ANTC (M. Macaš, R. Galuščák, 2009, the
+# Matlab code Bill KB2SA uses with CST far fields): cold sky 3-9 K, a horizon that rises from 22 K at 80° to 290 K
+# at 94°, ground at 290 K below.
+ANTC_SKY_K = ([3.0] * 14 + [4.0] * 4 + [5.0] * 4 + [6.0] * 3 + [5.0] * 5 + [6.0] * 20 + [7.0] * 16 + [8.0] * 8
+              + [9.0, 9.0, 10.0, 12.0, 15.0, 17.0, 22.0, 27.0, 30.0, 33.0, 37.0, 40.0, 50.0, 60.0, 75.0, 140.0, 170.0,
+                 220.0, 250.0, 280.0] + [290.0] * 87)
+
+
+def brightness_profile(model: str = "antc", f_ghz: float = 1.296, zenith_db: float = 0.05, t_ground: float = 290.0,
+                       t_amb_c: float = 15.0) -> np.ndarray:
+    """Brightness temperature (K) seen in each direction against its zenith angle 0..180° (1° steps).
+    'antc': the ANTC table above. 'feedlab': the atmosphere of sky_temp (slant path, Planck CMB) above the
+    horizon, the ground at t_ground below it."""
+    if model == "antc":
+        return np.array(ANTC_SKY_K, float)
+    zen = np.arange(181.0)
+    sky = [sky_temp(max(90.0 - z, 0.5), zenith_db, t_amb_c, f_ghz=f_ghz) for z in zen[:90]]
+    return np.array(sky + [0.5 * (sky[-1] + t_ground)] + [t_ground] * 90, float)
+
+
+def _sphere_weights(theta_deg: np.ndarray, phi_deg: np.ndarray) -> np.ndarray:
+    """Solid angle of each sample of a (theta, phi) grid, also when theta is not evenly spaced."""
+    t = np.radians(np.asarray(theta_deg, float))
+    p = np.radians(np.asarray(phi_deg, float))
+    te = np.concatenate([[t[0]], 0.5 * (t[1:] + t[:-1]), [t[-1]]])
+    wt = np.cos(te[:-1]) - np.cos(te[1:])                      # ∫ sinθ dθ over each theta cell
+    if len(p) > 1:
+        dp = np.diff(np.concatenate([p, [p[0] + 2 * math.pi]]))
+        pe = 0.5 * (dp + np.roll(dp, 1))
+    else:
+        pe = np.array([2 * math.pi])
+    return wt[:, None] * pe[None, :]
+
+
+def antenna_temp_pattern(theta_deg, phi_deg, power, elev_deg: float, profile=None, tilt_phi_deg: float = 90.0) -> float:
+    """Antenna temperature (K) from the whole radiation pattern: T_A = ∫ P·T_b dΩ / ∫ P dΩ (ANTC, Macaš and Galuščák
+    2009). power[theta, phi] in the antenna frame, main beam along θ = 0. The antenna is tilted down from the zenith
+    by 90° − elev in the plane φ = tilt_phi_deg (ANTC: φ = 90°). With the ANTC table and the ANTC example far field
+    (CST, 28.7 dBi) this gives ANTC's own curve within 0.7 K at every elevation, 0.04 K when the zenith angle is
+    rounded to whole degrees as ANTC does (FeedLab check, December 2026); here the table is interpolated."""
+    prof = np.asarray(brightness_profile() if profile is None else profile, float)
+    th = np.radians(np.asarray(theta_deg, float))[:, None]
+    ph = np.radians(np.asarray(phi_deg, float))[None, :]
+    a = math.radians(90.0 - float(elev_deg))
+    tp = math.radians(tilt_phi_deg)
+    side = np.sin(th) * (np.cos(ph) * math.cos(tp) + np.sin(ph) * math.sin(tp))
+    up = math.cos(a) * np.cos(th) - math.sin(a) * side          # zenith component of each direction
+    zen = np.degrees(np.arccos(np.clip(up, -1.0, 1.0)))
+    tb = np.interp(zen, np.linspace(0.0, 180.0, len(prof)), prof)
+    w = np.asarray(power, float) * _sphere_weights(theta_deg, phi_deg)
+    return float((w * tb).sum() / w.sum())

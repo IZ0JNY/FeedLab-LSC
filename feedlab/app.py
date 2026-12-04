@@ -863,14 +863,17 @@ def _diag_dialog():
 with st.sidebar:
     st.title(f"📡 FeedLab LSC {feedlab.__version__}")
     st.subheader("Progettazione di feed per parabole a 23, 13, 9 e 6 cm")
-    st.caption("1,2–6 GHz · Software progettato da Ivan IZ0JNY")
+    st.caption("1,2–9,5 GHz · Software progettato da Ivan IZ0JNY")
     _bands = list(BANDS) + ["Altra frequenza…"]
     band = st.selectbox("Banda", _bands, index=None, placeholder="Seleziona frequenza", key="band_sel")
     if band is None:
         S.f_ghz = None
     elif band == "Altra frequenza…":
-        S.f_ghz = st.number_input("Frequenza (GHz)", F_MIN_GHZ, F_MAX_GHZ, float(S.get("f_other") or 1.296), 0.001,
-                                  format="%.3f", key="f_other")
+        # any frequency 1200-9500 MHz, also a non-standard one (Ivan: «tipo 8400 MHz»)
+        S.f_ghz = st.number_input("Frequenza (MHz)", F_MIN_GHZ * 1000, F_MAX_GHZ * 1000,
+                                  float(S.get("f_other_mhz") or 1296.0), 1.0, format="%.1f", key="f_other_mhz",
+                                  help="qualsiasi frequenza da 1200 a 9500 MHz, anche fuori dalle bande "
+                                       "(es. 8400 MHz)") / 1000.0
     else:
         S.f_ghz = BANDS[band]
     _of = S.get("overrides_f")
@@ -1143,7 +1146,7 @@ def _apply_project(p: dict):
     lab = next((k for k, v in BANDS.items() if abs(v - f) < 1e-6), None)
     S["band_sel"] = lab or "Altra frequenza…"
     if lab is None:
-        S["f_other"] = f
+        S["f_other_mhz"] = round(f * 1000.0, 3)
     S["overrides_f"] = f                 # the project's dimensions belong to its frequency (see the band change)
     S["proj_loaded"] = {"name": i.get("feed_name") or i["feed_kind"], "f": f}
     S.pop("band_reset", None)
@@ -1700,25 +1703,27 @@ def _sim_export_section(geo, fname):
         st.info("Gli script per i simulatori coprono i feed a simmetria di rotazione (non le trombe rettangolari e diagonali).")
         return
     st.caption("Per chi ha openEMS o CST Studio Suite: il feed progettato, con contorni aperti e monitor del campo "
-               "lontano, pronto da simulare. openEMS: ingresso coassiale (sonda, piastra di fondo e porta da 50 Ω); "
-               "CST: porta guida d'onda TE11 nella guida d'ingresso. Ogni ZIP contiene le istruzioni (LEGGIMI).")
+               "lontano, pronto da simulare: ingresso coassiale (sonda, piastra di fondo e porta da 50 Ω per sonda), "
+               "anche con la parabola davanti. Ogni ZIP contiene le istruzioni (LEGGIMI).")
     c = st.columns(3, vertical_alignment="bottom")
     bw = c[0].slider("Banda ± %", 2, 25, 10, key="simx_bw")
     cells = c[1].select_slider("Celle per λ", openems_sim.CELL_PRESETS, openems_sim.suggested_cells(S.f_ghz),
                                key=f"simx_cells_{S.f_ghz:g}", help=app_openems._cells_help(S.f_ghz))
     nff = c[2].select_slider("Frequenze del lobo", [1, 3, 5, 7], 3, key="simx_nff")
     pl_cfg = app_openems._plate_option(S, S.f_ghz, key="simx_plate")      # openEMS only (the CST macro: feed alone)
+    dish_pay = app_openems.dish_option(S, geo, S.dish, key="simx_dish")[0] if getattr(geo, "coax", None) is not None else {}
     _est = openems_sim.mesh_estimate(geo, openems_sim.DeepConfig(f_lo=S.f_ghz * (1 - bw / 100), f_hi=S.f_ghz * (1 + bw / 100),
-                                                              cells_per_lambda=int(cells), plate=dict(pl_cfg)))
+                                                              cells_per_lambda=int(cells), plate=dict(pl_cfg),
+                                                              dish=dict(dish_pay)))
     st.caption(_T("Stima openEMS: {m:.1f} M celle, RAM ≈ {r:.1f} GB, durata ≈ {t} su un PC desktop tipico "
                   "(feed a {c} celle/λ, aria graduata a 20 celle/λ).", m=_est["cells"] / 1e6, r=_est["ram_mb"] / 1024,
                   t=app_openems._fmt_time(_est["time_min"] * 60), c=int(cells)))
     c = st.columns(2)
-    c[0].download_button("⬇️ Script openEMS (.zip)", _sim_export.openems_zip(geo, bw, cells, nff, plate=pl_cfg),
+    c[0].download_button("⬇️ Script openEMS (.zip)", _sim_export.openems_zip(geo, bw, cells, nff, plate=pl_cfg, dish=dish_pay),
                          file_name=f"{fname}_openems.zip", mime="application/zip", key="simx_oems",
                          help="script Python autonomo (non serve FeedLab): python -u sim_<feed>.py, poi carica "
                               "results.json nella scheda 🖥️ Full-wave openEMS")
-    c[1].download_button("⬇️ Macro CST (.zip)", _sim_export.cst_zip(geo, bw, cells, nff, name=fname),
+    c[1].download_button("⬇️ Macro CST (.zip)", _sim_export.cst_zip(geo, bw, cells, nff, name=fname, dish=dish_pay),
                          file_name=f"{fname}_cst.zip", mime="application/zip", key="simx_cst",
                          help="macro VBA: in un progetto vuoto CST, Home > Macros > Run Macro. Costruisce il modello "
                               "nella History List; il solutore lo avvii tu")

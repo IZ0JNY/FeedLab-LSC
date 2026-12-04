@@ -1,1 +1,1 @@
-verify_coax_100.py
+verify_dish.py 1900 1 16 35

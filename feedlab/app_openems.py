@@ -286,6 +286,69 @@ def _plate_option(S, f0, key: str = "oems_plate") -> dict:
     return openems_sim.plate_payload(pl)
 
 
+@_st.cache_data(show_spinner=False, max_entries=16)
+def _phase_centre_mm(sections: tuple, f0: float, fD: float, blk: float) -> float:
+    """Phase centre of the feed from the fast model (mm, + = in front of the aperture): default focus position."""
+    from feedlab import efficiency, modematch
+    r = modematch.simulate(list(sections), [f0], n_modes=16)
+    pat = modematch.aperture_pattern(r, 0, f0, n_rho=48, n_phi=60, n_theta=361)
+    pc, _ = efficiency.phase_center_by_efficiency(pat, fD, span_lambda=1.5, step=0.01, block_diam_ratio=blk)
+    return float(pc * wavelength_mm(f0))
+
+
+def dish_option(S, geo, dish, key: str = "oems_dish") -> tuple[dict, bool]:
+    """FeedLab LSC, option «Feed + parabola»: the prime-focus dish and its struts in the same model as the feed
+    (Bill KB2SA). Returns (openems_sim.dish_payload or {}, both probes)."""
+    on = st.checkbox("Feed + parabola nello stesso modello", False, key=key,
+                     help="simula il feed davanti alla parabola, con i supporti: si vede l'interazione tra feed e "
+                          "parabola (guadagno, isolamento S12, rapporto assiale, lobo) che l'analisi del solo feed non "
+                          "vede. Richiesta di Bill KB2SA. Molto più lunga del solo feed")
+    if not on:
+        return {}, False
+    if dish is None or dish.kind != "prime":
+        st.warning("Per ora il modello feed + parabola copre le parabole a fuoco primario: scegli una parabola primo "
+                   "fuoco nella barra laterale.")
+        return {}, False
+    blk = geo.blockage_diameter() / dish.D_mm
+    pat = S.get("last_pattern")
+    try:
+        if pat is not None:
+            from feedlab import efficiency
+            pc, _ = efficiency.phase_center_by_efficiency(pat, dish.fD, span_lambda=1.5, step=0.01, block_diam_ratio=blk)
+            pc_mm = float(pc * wavelength_mm(geo.f_ghz))
+        else:
+            pc_mm = _phase_centre_mm(tuple(geo.staircase()), float(geo.f_ghz), float(dish.fD), float(blk))
+    except Exception:
+        pc_mm = 0.0
+    from feedlab import rxchain
+    ch = {**rxchain.default_chain("prime"), **(S.get("rx_chain") or {})}
+    lau = getattr(geo, "coax", None)
+    c = st.columns(3, vertical_alignment="bottom")
+    foc = c[0].number_input("Fuoco della parabola dall'apertura del feed (mm)", -2000.0, 2000.0, round(pc_mm, 1), 1.0,
+                            key=f"{key}_foc_{geo.kind}_{geo.f_ghz:g}",
+                            help="+ = fuoco davanti all'apertura, − = dentro il feed. Il valore proposto è il centro di "
+                                 "fase del feed; per i feed a choke cade spesso dentro il feed (KB2SA: 65 mm a 23 cm)")
+    n_st = int(ch.get("struts_n") or 0)
+    w_st = float(ch.get("strut_w_mm") or 0.0)
+    mat = str(ch.get("strut_mat") or "none")
+    c[1].caption(i18n.tr("Supporti: {n} × Ø {w:g} mm, {m} (scheda Ingresso coassiale).").format(
+        n=n_st, w=w_st, m=i18n.tr({"metal": "metallo", "fiberglass": "vetroresina"}.get(mat, "nessuno")))
+        if n_st and mat != "none" else i18n.tr("Senza supporti (scheda Ingresso coassiale)."))
+    two = lau is not None and int(lau.ports) == 2
+    both = c[2].checkbox("Tutte e due le sonde (2 simulazioni)", two, disabled=not two, key=f"{key}_both",
+                         help="una simulazione per sonda: insieme danno la polarizzazione circolare (rapporto "
+                              "assiale) come con l'ibrido a 90°. S12 (isolamento) c'è già con una sola")
+    pay = openems_sim.dish_payload(geo, dish.D_mm, dish.fD, float(foc), n_st, w_st, mat)
+    notes = [i18n.tr("Parabola Ø {D:g} mm, f/D {fD:.3f} (f = {f:.0f} mm), modellata piena e in metallo perfetto.").format(
+        D=dish.D_mm, fD=dish.fD, f=pay["f"])]
+    if getattr(dish, "surface", "solid") == "mesh":
+        notes.append(i18n.tr("La rete non è nel modello: il passaggio di potenza attraverso le maglie lo aggiunge "
+                             "l'analisi rapida."))
+    notes.append(i18n.tr("Il feed resta a piena risoluzione; nell'aria e sulla parabola vale «Celle per λ in aria»."))
+    st.caption(" ".join(notes))
+    return pay, both and two
+
+
 def _new_section(S, geo, dish):
     env = _env_state(S)
     if isinstance(geo, geometry.RectHornGeometry):
@@ -343,6 +406,7 @@ def _new_section(S, geo, dish):
         st.caption(i18n.tr("Con queste celle per λ la lamiera da {t:g} mm è più sottile di 1,5 celle e la mesh non la "
                            "vedrebbe: nel modello le pareti sono ispessite verso l'esterno di {d:.2f} mm (le superfici "
                            "interne restano dove sono).").format(t=float(geo.params.get("wall") or 0), d=_th))
+    dish_pay, both = dish_option(S, geo, dish) if lau is not None else ({}, False)
     sweep = None
     if mode == "Sweep di un parametro":
         tun = explore.OEMS_TUNABLE.get(geo.kind)
@@ -367,10 +431,11 @@ def _new_section(S, geo, dish):
 
     def cfg_for(cells):
         return openems_sim.DeepConfig(f_lo=f_lo, f_hi=f_hi, cells_per_lambda=int(cells), end_db=float(end_db),
-                                      ff_freqs=[float(x) for x in ffs], sphere=sphere, dump_fields=dump,
+                                      ff_freqs=[float(x) for x in ffs], dump_fields=dump,
                                       threads=int(threads), pad_lambda=float(pad),
                                       air_cells_per_lambda=0 if air == "come nel feed" else int(air),
-                                      grading=float(grading), symmetry=int(sym), plate=dict(pl_cfg))
+                                      grading=float(grading), symmetry=int(sym), plate=dict(pl_cfg),
+                                      **({**openems_sim.DISH_FF, "dish": dict(dish_pay)} if dish_pay else {"sphere": sphere}))
 
     plan = []                     # (label, geometry, config)
     if mode == "Sweep di un parametro" and sweep:
@@ -382,6 +447,14 @@ def _new_section(S, geo, dish):
     else:
         for cl in sorted(cells_list):
             plan.append((f"{cl} {i18n.tr('celle/λ')}" if mode != "Singola simulazione" else "", geo, cfg_for(cl)))
+    if dish_pay:                                 # feed + dish: say it in the name; one run per probe for CP
+        import dataclasses as _dc
+        tag = f"+ {i18n.tr('parabola')} {dish.D_mm:g} mm"
+        if both:
+            plan = [(" · ".join(x for x in (lab, tag, f"{i18n.tr('sonda')} {k}") if x), g,
+                     _dc.replace(cf, excite_port=k)) for lab, g, cf in plan for k in (1, 2)]
+        else:
+            plan = [(" · ".join(x for x in (lab, tag) if x), g, cf) for lab, g, cf in plan]
     if pl_cfg:                                   # the stack WR | plate | feed: say it in the name of every run
         plan = [(" · ".join(x for x in (lab, f"{pl_cfg['wg']} + λ/4") if x), g, cf) for lab, g, cf in plan]
     ul = (user_label or "").strip()
@@ -616,6 +689,13 @@ def _results_section(S, geo, dish, polar_fig):
         _diag.log_exc("reading openEMS results")
         st.error(f"Risultati non leggibili: {e}")
         return
+    from feedlab import dish_fullwave
+    if any(dish_fullwave.is_dish(x) for _, x in results):
+        dres = [(lab, x) for lab, x in results if dish_fullwave.is_dish(x)]
+        if len(dres) < len(results):
+            st.info(i18n.tr("Le simulazioni feed + parabola si guardano a parte: mostro solo quelle."))
+        _dish_view(S, dres, done, spec)
+        return
     if len(results) > 1:
         _compare_view(results, spec)
         return
@@ -722,6 +802,130 @@ def _results_section(S, geo, dish, polar_fig):
         st.success("Lobo full-wave caricato: la scheda *Simulazione & S11* può usarlo al posto del modello rapido.")
     if c[3].button("📂 Apri cartella", key="oems_open_res"):
         openems_local.open_folder(jd)
+
+
+@_st.cache_data(show_spinner=False, max_entries=8)
+def _dish_analyze_cached(path: str, mtime: float, partner: str, pmtime: float):
+    from feedlab import dish_fullwave
+    r = deep_analysis.load(path)
+    pr = deep_analysis.load(partner) if partner else None
+    a = dish_fullwave.analyze(r, pr)
+    return r, a
+
+
+def _dish_partner(r, done) -> str:
+    """The run of the same feed + dish with the other probe fed (for circular polarisation)."""
+    from feedlab import dish_fullwave
+    for j in done:
+        pth = Path(j["dir"]) / "results.json"
+        if str(pth) == str(r.path) or not pth.exists():
+            continue
+        try:
+            d = json.loads(pth.read_text())
+        except Exception:
+            continue
+        if not (d.get("config") or {}).get("dish"):
+            continue
+        other = deep_analysis.DeepResult(d.get("meta", {}), np.zeros(1), np.zeros(1), None, None, [], None,
+                                         d.get("config", {}), d.get("geometry", {}))
+        if dish_fullwave.same_model(r, other):
+            return str(pth)
+    return ""
+
+
+def _dish_view(S, results, done, spec):
+    """FeedLab LSC: results of the feed + dish model (gain, S12, axial ratio, pattern, G/T against elevation)."""
+    from feedlab import dish_fullwave
+    rows, analyses = [], []
+    for label, r0 in results:
+        partner = _dish_partner(r0, done)
+        r, a = _dish_analyze_cached(*_key(r0.path), partner, _key(partner)[1] if partner else 0.0)
+        analyses.append((label, r, a))
+        rows.append({"Simulazione": label, "G dBi": round(a["gain_dbi"], 2), "η apertura %": round(100 * a["eta_ap"], 1),
+                     "S11 f0 dB": round(a["s11_f0_db"], 1),
+                     "Isolamento dB": round(a["iso_f0_db"], 1) if "iso_f0_db" in a else None,
+                     "HPBW E/H °": f"{a['E']['hpbw_deg']:.2f} / {a['H']['hpbw_deg']:.2f}",
+                     "Rapp. assiale dB": round(a["cp"]["R"]["ar_axis_db"], 2) if "cp" in a else None})
+    if len(analyses) > 1:
+        st.dataframe(rows, hide_index=True, width="stretch")
+    label, r, a = analyses[0]
+    if len(analyses) > 1:
+        label = st.selectbox("Dettagli di", [x[0] for x in analyses], key="oems_dish_pick")
+        label, r, a = next(x for x in analyses if x[0] == label)
+    st.markdown(i18n.tr("**Feed + parabola** · Ø {D:g} mm, f/D {fD:.3f}, fuoco a {foc:+.1f} mm dall'apertura del feed, "
+                        "{f:g} GHz.").format(D=a["D_mm"], fD=a["fD"], foc=a["focus_mm"] or 0.0, f=a["f_ghz"]))
+    c = st.columns(4)
+    c[0].metric("Guadagno", f"{a['gain_dbi']:.2f} dBi", help="4π·U / potenza accettata dalla sonda, tutta l'antenna")
+    c[1].metric("Efficienza d'apertura", f"{100 * a['eta_ap']:.1f} %")
+    c[2].metric("S11 a f0", f"{a['s11_f0_db']:.1f} dB", help="con la parabola davanti")
+    if "iso_f0_db" in a:
+        c[3].metric("Isolamento S12", f"{a['iso_f0_db']:.1f} dB", help=i18n.tr("peggiore in banda {w:.1f} dB").format(
+            w=a["iso_min_db"]))
+    c = st.columns(4)
+    c[0].metric("HPBW piano E / H", f"{a['E']['hpbw_deg']:.2f}° / {a['H']['hpbw_deg']:.2f}°")
+    c[1].metric("Primo lobo E / H", f"{a['E']['sidelobe_db']:.1f} / {a['H']['sidelobe_db']:.1f} dB")
+    c[2].metric("Cross-pol (Ludwig 3)", f"{max(a['E']['xpol_db'], a['H']['xpol_db']):.1f} dB")
+    if "cp" in a:
+        c[3].metric("Rapporto assiale sull'asse", f"{a['cp']['R']['ar_axis_db']:.2f} dB",
+                    help=i18n.tr("ibrido a 90° sulle due sonde; XPD {x:.1f} dB").format(x=a["cp"]["R"]["xpd_db"]))
+    else:
+        c[3].caption(i18n.tr("Per il rapporto assiale servono le due simulazioni (sonda 1 e sonda 2)."))
+    df = a["field"]
+    fig = go.Figure()
+    for ph, nm, col in ((0.0, "E", "#d62728"), (90.0, "H", "#1f77b4")):
+        ang, co, cr = df.plane_cut(ph)
+        k = 4 * np.pi / (2 * dish_fullwave.ETA0) / df.pacc
+        fig.add_trace(go.Scatter(x=ang, y=10 * np.log10(k * np.abs(co) ** 2 + 1e-30), name=f"co {nm}", line=dict(color=col)))
+        fig.add_trace(go.Scatter(x=ang, y=10 * np.log10(k * np.abs(cr) ** 2 + 1e-30), name=f"cross {nm}",
+                                 line=dict(color=col, dash="dot")))
+    gmax = a["gain_dbi"]
+    fig.update_layout(title=i18n.tr("Lobo dell'antenna intera (guadagno)"), xaxis_title="θ °", yaxis_title="dBi",
+                      xaxis_range=[-60, 60], yaxis_range=[gmax - 60, gmax + 2], height=420)
+    st.plotly_chart(fig, width="stretch")
+    c = st.columns(2)
+    fig = go.Figure(go.Scatter(x=r.freq_ghz, y=r.s11_db, name="S11"))
+    if "s21_db" in a:
+        fig.add_trace(go.Scatter(x=r.freq_ghz, y=a["s21_db"], name="S21"))
+    fig.update_layout(title="S11 / S21", xaxis_title="GHz", yaxis_title="dB", height=320)
+    c[0].plotly_chart(fig, width="stretch")
+    if a["gain_band"]:
+        gb = a["gain_band"]
+        fig = go.Figure(go.Scatter(x=[x["f_ghz"] for x in gb], y=[x["gain_dbi"] for x in gb], mode="lines+markers"))
+        fig.update_layout(title=i18n.tr("Guadagno in banda"), xaxis_title="GHz", yaxis_title="dBi", height=320)
+        c[1].plotly_chart(fig, width="stretch")
+
+    st.subheader("G/T in funzione dell'elevazione")
+    c = st.columns(3)
+    model = c[0].radio("Cielo e terreno", ["antc", "feedlab"], horizontal=True, key="oems_dish_sky",
+                       format_func={"antc": "ANTC (KB2SA)", "feedlab": "atmosfera FeedLab"}.get,
+                       help="ANTC: la tabella di temperatura di brillanza del codice Matlab che usa Bill KB2SA con CST. "
+                            "FeedLab: cielo dall'attenuazione atmosferica, terreno a 290 K")
+    tilt = c[1].radio("Piano verticale", [90.0, 0.0], horizontal=True, key="oems_dish_tilt",
+                      format_func={90.0: "piano H (come ANTC)", 0.0: "piano E"}.get,
+                      help="il piano del lobo che, alzando la parabola, guarda verso il terreno")
+    fld = df
+    if "cp" in a:
+        if c[2].checkbox("Polarizzazione circolare (ibrido)", True, key="oems_dish_cp"):
+            fld = a["cp"]["R"]["field"]
+    gt = dish_fullwave.gt_vs_elevation(fld, a["D_mm"], np.arange(0, 91, 2), model, float(tilt), spec.nf_db,
+                                       spec.line_loss_db, spec.rms_mm, a.get("iso_f0_db"), spec.zenith_db)
+    els = [x["elev"] for x in gt["rows"]]
+    fig = go.Figure(go.Scatter(x=els, y=[x["g_over_t_db"] for x in gt["rows"]], name="G/T (dB/K)"))
+    fig.add_trace(go.Scatter(x=els, y=[x["t_ant"] for x in gt["rows"]], name="T antenna (K)", yaxis="y2",
+                             line=dict(dash="dot")))
+    fig.update_layout(xaxis_title=i18n.tr("elevazione °"), yaxis_title="G/T dB/K", height=380,
+                      yaxis2=dict(overlaying="y", side="right", title="K"))
+    st.plotly_chart(fig, width="stretch")
+    at = {x["elev"]: x for x in gt["rows"]}
+    st.caption(i18n.tr("Guadagno all'ingresso dell'LNA {g:.2f} dBi (NF {nf:g} dB, perdite {l:g} dB, rugosità {rms:g} mm, "
+                       "dalla sezione «Parabola e ricevitore»). T antenna a 10°/30°/90°: {t10:.1f} / {t30:.1f} / "
+                       "{t90:.1f} K. Metodo ANTC (M. Macaš, R. Galuščák): il lobo intero pesato con la temperatura di "
+                       "cielo e terreno, girando l'antenna dallo zenit all'orizzonte.").format(
+        g=gt["gain_dbi"], nf=spec.nf_db, l=spec.line_loss_db, rms=spec.rms_mm, t10=at[10.0]["t_ant"],
+        t30=at[30.0]["t_ant"], t90=at[90.0]["t_ant"]))
+    csv = "elev_deg,t_ant_K,t_sys_K,g_over_t_dB\n" + "".join(
+        f"{x['elev']:g},{x['t_ant']:.2f},{x['t_sys']:.2f},{x['g_over_t_db']:.3f}\n" for x in gt["rows"])
+    st.download_button("G/T vs elevazione (.csv)", csv, file_name="feedlab_gt_vs_elevation.csv", mime="text/csv")
 
 
 def _compare_view(results, spec):

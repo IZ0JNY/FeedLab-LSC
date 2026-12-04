@@ -62,7 +62,7 @@ IT
   Geometria e impostazioni sono dentro lo script (copia leggibile in feed.json): non serve FeedLab.
   Banda {f_lo:.4g}-{f_hi:.4g} GHz, {cells} celle per lambda, lobi a {ffs} GHz.
   Modello: {model_it}.
-
+{dish_it}
 EN
   Needs openEMS with its Python bindings (CSXCAD + openEMS), https://openems.de
   1) python -u {script}            full run (S11, patterns, sphere at f0) -> results.json
@@ -71,27 +71,38 @@ EN
   Geometry and settings are inside the script (readable copy in feed.json): FeedLab is not needed.
   Band {f_lo:.4g}-{f_hi:.4g} GHz, {cells} cells per lambda, patterns at {ffs} GHz.
   Model: {model_en}.
-"""
+{dish_en}"""
 
 
 def openems_zip(geo, band_pct: float = 10.0, cells_per_lambda: int = 100, n_ff: int = 3,
-                sphere: bool = True, end_db: float = 40.0, plate: dict | None = None) -> bytes:
+                sphere: bool = True, end_db: float = 40.0, plate: dict | None = None, dish: dict | None = None) -> bytes:
     """plate: openems_sim.plate_payload(...) to simulate the whole stack WR | λ/4 plate | feed (TE10 port in the WR)."""
     _check(geo)
     f_lo, f_hi, ffs = _freqs(geo.f_ghz, band_pct, n_ff)
     cfg = openems_sim.DeepConfig(f_lo=f_lo, f_hi=f_hi, cells_per_lambda=int(cells_per_lambda), ff_freqs=ffs,
                                  sphere=bool(sphere), end_db=float(end_db), label=geo.kind, plate=dict(plate or {}))
+    if dish:
+        import dataclasses
+        cfg = dataclasses.replace(cfg, dish=dict(dish), **openems_sim.DISH_FF)
     buf = io.BytesIO()
     with tempfile.TemporaryDirectory() as td, zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         p = openems_sim.make_deep_script(geo, td, cfg)
         z.write(p, p.name)
         z.write(Path(td) / "feed.json", "feed.json")
         z.writestr("LEGGIMI_README.txt", _OEMS_README.format(
+            dish_it=("  Con la parabola il lobo principale punta verso -z (theta 180 gradi nello script; FeedLab lo gira).\n"
+                     "  Due sonde: la seconda simulazione con  python -u %s --port 2  in un'altra cartella (copia lo\n"
+                     "  script): con le due FeedLab calcola il rapporto assiale.\n" % p.name if dish else ""),
+            dish_en=("  With the dish the main beam points to -z (theta 180 deg in the script; FeedLab turns it).\n"
+                     "  Two probes: run  python -u %s --port 2  in another folder (copy the script) for the second\n"
+                     "  run: with both FeedLab computes the axial ratio.\n" % p.name if dish else ""),
             title=_title(geo), script=p.name, f_lo=f_lo, f_hi=f_hi, cells=int(cells_per_lambda),
             ffs=", ".join(f"{x:.4g}" for x in ffs),
-            model_it=(f"guida {plate['wg']} con porta TE10 + piastrina lambda/4 + base e feed (S11 visto dalla guida WR)"
+            model_it=("feed + parabola a fuoco primario Ø %g mm, f/D %.3f; " % (dish["D"], dish["fD"]) if dish else "") + (
+                      f"guida {plate['wg']} con porta TE10 + piastrina lambda/4 + base e feed (S11 visto dalla guida WR)"
                       if plate else _coax_text(geo, "it") or "solo il feed, porta TE11 nella guida circolare d'ingresso"),
-            model_en=(f"{plate['wg']} waveguide with TE10 port + lambda/4 plate + base and feed (S11 seen from the WR)"
+            model_en=("feed + prime-focus dish Ø %g mm, f/D %.3f; " % (dish["D"], dish["fD"]) if dish else "") + (
+                      f"{plate['wg']} waveguide with TE10 port + lambda/4 plate + base and feed (S11 seen from the WR)"
                       if plate else _coax_text(geo, "en") or "feed alone, TE11 port in the circular input guide")))
     return buf.getvalue()
 
@@ -151,10 +162,64 @@ def _rotate_block(name: str, component: str, pts: list[tuple[float, float]]) -> 
     return ln
 
 
+def _cylinder_block(name: str, component: str, material: str, radius: float, axis: str, rng: tuple[float, float],
+                    c1: float, c2: float) -> list[str]:
+    """Cylinder along a global axis: rng along the axis, (c1, c2) the centre in the other two axes (x→y,z; y→x,z; z→x,y)."""
+    other = {"x": ("Y", "Z"), "y": ("X", "Z"), "z": ("X", "Y")}[axis]
+    return ["With Cylinder", "     .Reset", f"     .Name \"{name}\"", f"     .Component \"{component}\"",
+            f"     .Material \"{material}\"", f"     .OuterRadius \"{_n(radius)}\"", "     .InnerRadius \"0.0\"",
+            f"     .Axis \"{axis}\"", f"     .{axis.upper()}range \"{_n(rng[0])}\", \"{_n(rng[1])}\"",
+            f"     .{other[0]}center \"{_n(c1)}\"", f"     .{other[1]}center \"{_n(c2)}\"", "     .Segments \"0\"",
+            "     .Create", "End With"]
+
+
+def _strut_block(name: str, material: str, radius: float, p0, p1) -> list[str]:
+    """Strut between two points: a cylinder along the z axis of a local working plane through p0 pointing to p1."""
+    p0, p1 = np.asarray(p0, float), np.asarray(p1, float)
+    d = p1 - p0
+    L = float(np.linalg.norm(d))
+    n = d / L
+    u = np.cross(n, [0.0, 0.0, 1.0])
+    u = u / np.linalg.norm(u) if np.linalg.norm(u) > 1e-9 else np.array([1.0, 0.0, 0.0])
+    return (["WCS.ActivateWCS \"local\"", "WCS.SetOrigin " + ", ".join(f"\"{_n(v)}\"" for v in p0),
+             "WCS.SetNormal " + ", ".join(f"\"{_n(v)}\"" for v in n),
+             "WCS.SetUVector " + ", ".join(f"\"{_n(v)}\"" for v in u)]
+            + _cylinder_block(name, "struts", material, radius, "z", (0.0, L), 0.0, 0.0)
+            + ["WCS.ActivateWCS \"global\""])
+
+
+def _dish_solids(geo, dish: dict, t: float = 2.0, n: int = 61) -> tuple[list[tuple[str, list]], list[list[str]], dict]:
+    """The paraboloid (reflecting surface z = z_v − r²/4f, t mm thick behind it) and the struts, for the CST model.
+    Struts end 1 mm short of the dish and of the feed (CST needs no intersections between components)."""
+    R, f = 0.5 * float(dish["D"]), float(dish["f"])
+    z_v = float(dish["z_focus"]) + f
+    r = np.linspace(0.0, R, n)
+    zs = z_v - r ** 2 / (4 * f)
+    prof = [(float(a), float(b)) for a, b in zip(r, zs)] + [(float(a), float(b) + t) for a, b in zip(r[::-1], zs[::-1])]
+    prof = [q for i, q in enumerate(prof) if not (i and abs(q[0] - prof[i - 1][0]) < 1e-9 and abs(q[1] - prof[i - 1][1]) < 1e-9)]
+    struts = []
+    st = dish.get("struts") or {}
+    if st:
+        mat = "PEC" if st["mat"] == "metal" else "FR-4 (lossy)"
+        w = float(st["w"])
+        r_rim = R - 0.5 * w
+        z_rim = z_v - r_rim ** 2 / (4 * f) - 1.0 - 0.5 * w
+        for k in range(int(st["n"])):
+            a = np.radians(st["angle0"] + 360.0 * k / int(st["n"]))
+            p0 = (st["r_feed"] + 1.0) * np.cos(a), (st["r_feed"] + 1.0) * np.sin(a), st["z_feed"]
+            p1 = r_rim * np.cos(a), r_rim * np.sin(a), z_rim
+            struts.append(_strut_block(f"strut_{k + 1}", mat, 0.5 * w, p0, p1))
+    return [("paraboloid", _clean_poly(prof))], struts, {"z_vertex": z_v, "z_rim": float(zs[-1]), "t": t}
+
+
 def cst_macro(geo, band_pct: float = 10.0, cells_per_lambda: int = 100, n_ff: int = 3,
-              end_db: float = 40.0) -> str:
+              end_db: float = 40.0, dish: dict | None = None) -> str:
     """CST Studio Suite VBA macro (.bas): Home > Macros > Run Macro (or the VBA editor), in a new
-    empty MW&RF&Optical project. Every step goes to the History List, so the model can be rebuilt/edited."""
+    empty MW&RF&Optical project. Every step goes to the History List, so the model can be rebuilt/edited.
+
+    FeedLab LSC: a feed with a coaxial input gets its backshort, probe(s) and a 50 Ω discrete port per probe (two
+    probes: S21 = isolation, and the two far fields combine to CP in CST). dish: openems_sim.dish_payload(...) adds
+    the prime-focus paraboloid and the struts (Bill KB2SA: feed + dish in one model)."""
     _check(geo)
     f0 = float(geo.f_ghz)
     f_lo, f_hi, ffs = _freqs(f0, band_pct, n_ff)
@@ -166,7 +231,12 @@ def cst_macro(geo, band_pct: float = 10.0, cells_per_lambda: int = 100, n_ff: in
     polys = [_clean_poly(p) for p in geo.polygons]
     polys = [p for p in polys if len(p) >= 3]
     stub = [(r_in, -l_in), (r_in + w_in, -l_in), (r_in + w_in, 0.0), (r_in, 0.0)]
-    solids = [("input_guide", stub)] + [(f"body_{i + 1}", p) for i, p in enumerate(polys)]
+    from . import openems_sim as _oems
+    cx = _oems.coax_payload(geo)
+    if cx:                    # coaxial input: backshort disc instead of the input guide, no waveguide port
+        stub = [(0.0, 0.0), (r_in, 0.0), (r_in, cx["backshort_t"]), (0.0, cx["backshort_t"])] if cx["backshort_t"] > 0 \
+            else [(0.0, -1.0), (r_in, -1.0), (r_in, 0.0), (0.0, 0.0)]
+    solids = [("input_guide" if not cx else "backshort", stub)] + [(f"body_{i + 1}", p) for i, p in enumerate(polys)]
 
     L = ["' " + _title(geo), "' CST Studio Suite - macro VBA generata da FeedLab / VBA macro generated by FeedLab",
          "' IT: nuovo progetto vuoto (MW & RF & Optical), poi Home > Macros > Run Macro e scegli questo file.",
@@ -175,7 +245,11 @@ def cst_macro(geo, band_pct: float = 10.0, cells_per_lambda: int = 100, n_ff: in
          "'     Every step goes to the History List. The solver is NOT started: check, then press Start.",
          f"' Feed: {geo.kind}, f0 = {f0:g} GHz, aperture diameter {2 * geo.r_aperture:.3f} mm, "
          f"length {geo.z_aperture:.3f} mm, input diameter {2 * r_in:.3f} mm (z = 0)",
-         "' Units: mm, GHz. Feed axis = z, aperture towards +z, port TE11 polarised along x.",
+         ("' Units: mm, GHz. Feed axis = z, aperture towards +z, port TE11 polarised along x." if not cx else
+          f"' Units: mm, GHz. Feed axis = z, aperture towards +z. Coax {cx['connector']}: probe 1 along +x"
+          + (", probe 2 along +y (port 2)" if cx["ports"] == 2 else "") + ", 50 ohm discrete ports."),
+         *(["' Dish: prime focus D = %s mm, f = %s mm (f/D %s), focus %s mm from the feed aperture; main beam towards -z."
+            % (_n(dish["D"]), _n(dish["f"]), _n(dish["fD"]), _n(dish["focus_mm"]))] if dish else []),
          "", "Option Explicit", "", "Sub Main ()", "    Dim sCmd As String", ""]
     L += _history_block("define units", ["With Units", "     .Geometry \"mm\"", "     .Frequency \"GHz\"",
                                          "     .Time \"ns\"", "End With"])
@@ -188,19 +262,46 @@ def cst_macro(geo, band_pct: float = 10.0, cells_per_lambda: int = 100, n_ff: in
                            "End With"])
     for name, pts in solids:
         L += _history_block(f"define rotate: feed:{name}", _rotate_block(name, "feed", pts))
+    first = solids[0][0]
     for name, _ in solids[1:]:
-        L += _history_block(f"boolean add shapes: feed:input_guide, feed:{name}",
-                            [f"Solid.Add \"feed:input_guide\", \"feed:{name}\""])
-    L += _history_block("define port: 1", [
+        L += _history_block(f"boolean add shapes: feed:{first}, feed:{name}",
+                            [f"Solid.Add \"feed:{first}\", \"feed:{name}\""])
+    if dish:
+        dsol, dstruts, _info = _dish_solids(geo, dish)
+        for name, pts in dsol:
+            L += _history_block(f"define rotate: dish:{name}", _rotate_block(name, "dish", pts))
+        for k, blk in enumerate(dstruts):
+            L += _history_block(f"define cylinder: struts:strut_{k + 1}", blk)
+    if cx:
+        rw, lp, gap = 0.5 * cx["rod_diam"], cx["probe_len"], min(cx["gap"], 0.5 * cx["probe_len"])
+        for k, (z, ang) in enumerate(zip(cx["probe_z"], cx["angles"])):
+            ax = "x" if abs(ang) < 45 else "y"
+            L += _history_block(f"define cylinder: feed:probe_{k + 1}",
+                                _cylinder_block(f"probe_{k + 1}", "feed", "PEC", rw, ax, (r_in - lp, r_in - gap),
+                                                0.0, float(z)))
+            p1 = (r_in - gap, 0.0, z) if ax == "x" else (0.0, r_in - gap, z)
+            p2 = (r_in, 0.0, z) if ax == "x" else (0.0, r_in, z)
+            L += _history_block(f"define discrete port: {k + 1}", [
+                "With DiscretePort", "     .Reset", f"     .PortNumber \"{k + 1}\"", "     .Type \"SParameter\"",
+                "     .Label \"\"", f"     .Impedance \"{_n(cx['z0_ohm'])}\"", "     .VoltagePortImpedance \"0.0\"",
+                "     .Voltage \"1.0\"", "     .Current \"1.0\"",
+                "     .SetP1 \"False\", " + ", ".join(f"\"{_n(v)}\"" for v in p1),
+                "     .SetP2 \"False\", " + ", ".join(f"\"{_n(v)}\"" for v in p2),
+                "     .InvertDirection \"False\"", "     .LocalCoordinates \"False\"", "     .Monitor \"True\"",
+                "     .Radius \"0.0\"", "     .Wire \"\"", "     .Position \"end1\"", "     .Create", "End With"])
+    L += [] if cx else _history_block("define port: 1", [
         "With Port", "     .Reset", "     .PortNumber \"1\"", "     .NumberOfModes \"1\"",
         "     .AdjustPolarization \"True\"", "     .PolarizationAngle \"0.0\"", "     .ReferencePlaneDistance \"0\"",
         "     .Coordinates \"Free\"", "     .Orientation \"zmin\"", "     .PortOnBound \"True\"",
         "     .ClipPickedPortToBound \"False\"", f"     .Xrange \"{_n(-r_in)}\", \"{_n(r_in)}\"",
         f"     .Yrange \"{_n(-r_in)}\", \"{_n(r_in)}\"", f"     .Zrange \"{_n(-l_in)}\", \"{_n(-l_in)}\"",
         "     .Create", "End With"])
+    # with the dish the whole model at 100 cells per λ would be far too big: CST's PBA mesh follows the curved
+    # surfaces well at 30 near the model; refine the feed locally if needed (README)
+    near = min(int(cells_per_lambda), 30) if dish else int(cells_per_lambda)
     L += _history_block("define mesh", [
-        "With MeshSettings", "     .SetMeshType \"Hex\"", f"     .Set \"StepsPerWaveNear\", \"{int(cells_per_lambda)}\"",
-        f"     .Set \"StepsPerWaveFar\", \"{min(int(cells_per_lambda), 20)}\"", "End With",
+        "With MeshSettings", "     .SetMeshType \"Hex\"", f"     .Set \"StepsPerWaveNear\", \"{near}\"",
+        f"     .Set \"StepsPerWaveFar\", \"{min(near, 20 if not dish else 15)}\"", "End With",
         "With Mesh", "     .MeshType \"PBA\"", "End With"])
     for f in ffs:
         L += _history_block(f"define farfield monitor: farfield (f={_n(f)})", [
@@ -240,16 +341,48 @@ EN
 """
 
 
+_CST_DISH_README = """
+Parabola / Dish
+IT
+  Il modello contiene anche la parabola a fuoco primario (D {D} mm, f/D {fD}, fuoco a {foc} mm dal piano
+  dell'apertura del feed) {struts}. Il lobo principale punta verso -z. La mesh e' a {near} celle per lambda
+  vicino al modello: per il feed puoi infittirla localmente (proprieta' di mesh del componente feed).
+  Con due sonde: S21 = isolamento; per la polarizzazione circolare combina i campi lontani delle porte 1 e 2
+  con 90 gradi di sfasamento (Farfield > Combine).
+EN
+  The model also holds the prime-focus dish (D {D} mm, f/D {fD}, focus {foc} mm from the feed aperture plane)
+  {struts_en}. The main beam points to -z. The mesh is {near} cells per lambda near the model: refine it locally on
+  the feed if needed (mesh properties of the feed component).
+  With two probes: S21 = isolation; for circular polarisation combine the far fields of ports 1 and 2 with
+  90 degrees of phase (Farfield > Combine).
+"""
+
+
 def cst_zip(geo, band_pct: float = 10.0, cells_per_lambda: int = 100, n_ff: int = 3, end_db: float = 40.0,
-            name: str | None = None) -> bytes:
+            name: str | None = None, dish: dict | None = None) -> bytes:
     f_lo, f_hi, ffs = _freqs(geo.f_ghz, band_pct, n_ff)
     macro = (name or f"feedlab_{geo.kind}_{geo.f_ghz:g}GHz".replace(".", "p")) + ".bas"
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr(macro, cst_macro(geo, band_pct, cells_per_lambda, n_ff, end_db).encode("ascii", "replace"))
-        z.writestr("LEGGIMI_README.txt", _CST_README.format(
-            title=_title(geo), macro=macro, f_lo=f_lo, f_hi=f_hi, cells=int(cells_per_lambda),
-            ffs=", ".join(f"{x:.4g}" for x in ffs)))
+        z.writestr(macro, cst_macro(geo, band_pct, cells_per_lambda, n_ff, end_db, dish=dish).encode("ascii", "replace"))
+        readme = _CST_README.format(title=_title(geo), macro=macro, f_lo=f_lo, f_hi=f_hi,
+                                    cells=min(int(cells_per_lambda), 30) if dish else int(cells_per_lambda),
+                                    ffs=", ".join(f"{x:.4g}" for x in ffs))
+        if getattr(geo, "coax", None) is not None:
+            readme = readme.replace("la porta guida d'onda TE11 sul fondo della guida",
+                                    "la piastra di fondo, la/le sonde coassiali con una porta discreta da 50 ohm ciascuna")
+            readme = readme.replace("the TE11 waveguide port at the back of the guide",
+                                    "the backshort, the coaxial probe(s) with a 50 ohm discrete port each")
+        if dish:
+            st = dish.get("struts") or {}
+            readme += _CST_DISH_README.format(
+                D=_n(dish["D"]), fD=_n(round(dish["fD"], 3)), foc=_n(round(dish["focus_mm"], 1)),
+                near=min(int(cells_per_lambda), 30),
+                struts=(f"e {st['n']} supporti Ø {_n(st['w'])} mm in {'metallo' if st['mat'] == 'metal' else 'vetroresina'}"
+                        if st else "senza supporti"),
+                struts_en=(f"and {st['n']} struts Ø {_n(st['w'])} mm, {'metal' if st['mat'] == 'metal' else 'fibreglass'}"
+                           if st else "without struts"))
+        z.writestr("LEGGIMI_README.txt", readme)
         z.writestr("feed.json", json.dumps({"format": "feedlab-feed", "geometry": openems_sim.geometry_payload(geo)},
                                            indent=1))
     return buf.getvalue()

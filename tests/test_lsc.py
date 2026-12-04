@@ -12,7 +12,7 @@ BANDS = [1.296, 2.32, 2.304, 3.4, 5.76]
 
 def test_bands_and_free_range():
     assert sorted(HAM_BANDS_GHZ.values()) == sorted(BANDS)
-    assert (F_MIN_GHZ, F_MAX_GHZ) == (1.2, 6.0)
+    assert (F_MIN_GHZ, F_MAX_GHZ) == (1.2, 9.5)
     assert set(geometry.FEED_TYPES) == {"w2imu", "ve4ma", "chaparral", "kb2sa"}
 
 

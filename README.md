@@ -3,12 +3,12 @@
 *(repository: [IZ0JNY/FeedLab-LSC](https://github.com/IZ0JNY/FeedLab-LSC))*
 
 Software per **progettare e simulare illuminatori (feed) per parabole EME sulle bande L, S e C: 23, 13, 9 e 6 cm
-(1,2–6 GHz)**. È la versione di [FeedLab](https://github.com/IZ0JNY/FeedLab) (10–134 GHz) per le bande basse: progetto
+(1,2–9,5 GHz)**. È la versione di [FeedLab](https://github.com/IZ0JNY/FeedLab) (10–134 GHz) per le bande basse: progetto
 separato, con versioni, release, installer e cartella di installazione propri, così i due programmi convivono sullo
 stesso PC. Piano di lavoro, bande, feed e fasi in [`PIANO_LSC.md`](PIANO_LSC.md).
 
 Differenze da FeedLab:
-- **bande** 1296 MHz (23 cm), 2320 e 2304 MHz (13 cm), 3400 MHz (9 cm), 5760 MHz (6 cm) e frequenza libera 1,2–6 GHz;
+- **bande** 1296 MHz (23 cm), 2320 e 2304 MHz (13 cm), 3400 MHz (9 cm), 5760 MHz (6 cm) e frequenza libera da 1200 a 9500 MHz (anche non canonica, es. 8400 MHz);
 - **feed**: W2IMU dual-mode, VE4MA / Super-VE4MA, Chaparral (i feed a septum OK1DFC, W1GHZ e OM6AA arrivano nella fase 2);
 - **parabola** solo custom: primo fuoco o offset, piena o a rete (maglia e Ø del filo, con perdita e fuga calcolate),
   precisione della superficie e ostacolo centrale; se non li inserisci partono valori tipici della banda;
@@ -50,6 +50,7 @@ Scarica **`FeedLab-LSC-Setup-<versione>.exe`** dalla pagina [Releases](https://g
 - Tutte le schede di FeedLab in una **finestra propria** (Microsoft Edge WebView2); funziona senza internet. Se WebView2 manca, si apre nel browser.
 - **openEMS è facoltativo.** Il simulatore rapido interno risponde in secondi; openEMS serve solo per l'analisi full-wave di riferimento, che richiede da minuti a ore. Si installa dall'interno del programma, nella scheda **🖥️ Full-wave openEMS → ① Installazione**, con la procedura guidata: scarica l'ultima versione ufficiale per Windows, la estrae in `%LOCALAPPDATA%\Programs\openEMS`, imposta `OPENEMS_INSTALL_PATH`, installa i binding Python nel Python di FeedLab e fa una simulazione di prova. L'installer di FeedLab non scarica nulla.
 - **② Nuova analisi**: singola simulazione, **convergenza della mesh** (più risoluzioni) o **sweep di una quota**, con stima di celle, RAM e durata. Gli script openEMS sono generati in automatico dal feed corrente; puoi anche solo scaricarli per un altro PC.
+- **Feed + parabola nello stesso modello** (opzione di ② Nuova analisi, idea di Bill KB2SA): la parabola a fuoco primario e i supporti entrano nella simulazione insieme al feed, così si vede l'interazione tra feed e parabola su guadagno, isolamento S12 tra le due sonde, rapporto assiale e lobo. Con due sonde si fanno due simulazioni (sonda 1 e sonda 2) e FeedLab le combina come un ibrido a 90°. Nei risultati c'è anche il **G/T in funzione dell'elevazione** dal lobo intero, col metodo ANTC (M. Macaš, R. Galuščák) che Bill usa con CST. È molto più lunga del solo feed: su 23 cm una parabola da 1 m richiede alcune ore. Gli stessi modelli si scaricano anche come script openEMS o macro CST (scheda dei file per la produzione).
 - **③ Simulazioni**: girano in background una dopo l'altra, con avanzamento (energia residua, tempo stimato), e continuano anche se chiudi FeedLab. Si trovano in `Documenti\FeedLab-LSC\openEMS`.
 - **④ Risultati (deep analysis)**: S11, VSWR, banda a −15/−20 dB, impedenza; lobi co/cross-polari (Ludwig-3) a più frequenze; direttività dalla sfera completa e verifica dell'ipotesi BOR1; potenza irradiata/accettata come controllo di convergenza; **centro di fase** (metodo PHASEPAT e formula W1GHZ) e sua deriva in banda; **efficienza vs f/D** scomposta; guadagno, T antenna e **G/T** sulla tua parabola; confronto con il modello rapido; confronto fra simulazioni; report HTML, CSV e file `.dat` W1GHZ. Il lobo full-wave si può usare anche nelle altre schede.
 
@@ -88,7 +89,7 @@ Si apre nel browser (Windows, Linux, macOS). Schede:
 | 🖥️ Full-wave openEMS | **Opzionale**: installazione guidata di openEMS, simulazioni FDTD in background (singola, convergenza, sweep) e **deep analysis** dei risultati. **⑤ Space mapping**: openEMS verifica pochi candidati e corregge il modello rapido, fino alla convergenza |
 | 🧪 Misure vs simulazione | Le misure fatte sul feed e in stazione sovrapposte alla simulazione: **S11** da file Touchstone (.s1p/.s2p) o CSV, con scarto e spostamento della risonanza; **diagramma di radiazione** misurato nei piani E e H (larghezza a −10 dB, asimmetria, livello al bordo, spillover × illuminazione); **Sun noise e Y cielo freddo / terreno** confrontati con η e T antenna attese. Guida pratica a ogni misura; i dati si salvano nel file di progetto |
 
-Nella barra laterale si scelgono la banda (23, 13, 9, 6 cm o frequenza libera 1,2–6 GHz), il **materiale del feed** (rame, rame argentato, dorato, ottone, alluminio, stampa 3D metallizzata…), con calcolo delle perdite e del rumore.
+Nella barra laterale si scelgono la banda (23, 13, 9, 6 cm o frequenza libera 1200–9500 MHz), il **materiale del feed** (rame, rame argentato, dorato, ottone, alluminio, stampa 3D metallizzata…), con calcolo delle perdite e del rumore.
 
 ### Simulatori e loro limiti
 - **Rapido (mode matching interno, secondi).**
