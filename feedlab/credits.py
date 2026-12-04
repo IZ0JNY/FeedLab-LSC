@@ -20,6 +20,7 @@ CONTRIBUTORS: list[tuple[str, str]] = [
     ("Luis CT1DMK", "feedback e prove di FeedLab (0.4.32)"),
     ("Barry VE4MA", "feedback sulla 0.4.34: sezione a quarto della tromba diagonale, nota OE2IGL sulle parabole "
                     "prime focus, flangia WR-22 rotonda nel modello 3D (0.4.35)"),
+    ("Bill Siino KB2SA", "modello feed + parabola insieme, G/T in funzione dell'elevazione, codice ANTC e tabelle (0.2.0)"),
 ]
 
 TECH_SOURCES = [
@@ -39,6 +40,10 @@ TECH_SOURCES = [
     ("Bill KB2SA", "*High performance 1.9m station for 23cm EME* (2024)",
      "feed a un choke profondo, arretramento del choke, supporti del feed, isolamento delle sonde, perdita sonda → LNA, "
      "posizione del feed in RX e TX, taratura col sole e col cielo freddo", ""),
+    ("Bill Siino KB2SA", "metodo feed + parabola nello stesso modello full-wave (CST)",
+     "interazione tra feed e parabola su guadagno, S12, rapporto assiale e lobo; G/T in funzione dell'elevazione dal lobo intero", ""),
+    ("Martin Macaš, Rastislav Galuščák", "*ANTC*, codice Matlab per la temperatura d'antenna (2009)",
+     "temperatura d'antenna e G/T in funzione dell'elevazione dal campo lontano CST, tabella di temperatura di brillanza", ""),
     ("T. Y. Otoshi (JPL)", "*Radio Frequency Transmission Through Wire Mesh*, Artech House 2008",
      "trasmissione e perdita delle parabole a rete", ""),
     ("J. W. M. Baars", "*The Paraboloidal Reflector Antenna in Radio Astronomy and Communication*, Springer 2007",

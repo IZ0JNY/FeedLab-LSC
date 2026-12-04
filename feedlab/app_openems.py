@@ -305,6 +305,8 @@ def dish_option(S, geo, dish, key: str = "oems_dish") -> tuple[dict, bool]:
                           "vede. Richiesta di Bill KB2SA. Molto più lunga del solo feed")
     if not on:
         return {}, False
+    st.caption("Metodo di Bill Siino KB2SA (feed e parabola nello stesso modello). Temperatura d'antenna e G/T in "
+               "funzione dell'elevazione col codice ANTC di Martin Macaš e Rastislav Galuščák (2009).")
     if dish is None or dish.kind != "prime":
         st.warning("Per ora il modello feed + parabola copre le parabole a fuoco primario: scegli una parabola primo "
                    "fuoco nella barra laterale.")

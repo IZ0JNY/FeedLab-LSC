@@ -8,6 +8,12 @@ contain numbers). Longer phrases win over shorter ones, so a sentence and its wo
 ENTRIES = [
     # FeedLab LSC: feed + dish in one openEMS model (Bill KB2SA), G/T against elevation (ANTC), free frequency in MHz
     ('Frequenza (MHz)', 'Frequency (MHz)'),
+    ("modello feed + parabola insieme, G/T in funzione dell'elevazione, codice ANTC e tabelle (0.2.0)", 'feed + dish in one model, G/T against elevation, ANTC code and tables (0.2.0)'),
+    ('metodo feed + parabola nello stesso modello full-wave (CST)', 'feed + dish in one full-wave model (CST)'),
+    ("interazione tra feed e parabola su guadagno, S12, rapporto assiale e lobo; G/T in funzione dell'elevazione dal lobo intero", 'interaction between feed and dish on gain, S12, axial ratio and pattern; G/T against elevation from the whole pattern'),
+    ("*ANTC*, codice Matlab per la temperatura d'antenna (2009)", '*ANTC*, Matlab code for antenna temperature (2009)'),
+    ("temperatura d'antenna e G/T in funzione dell'elevazione dal campo lontano CST, tabella di temperatura di brillanza", 'antenna temperature and G/T against elevation from the CST far field, brightness temperature table'),
+    ("Metodo di Bill Siino KB2SA (feed e parabola nello stesso modello). Temperatura d'antenna e G/T in funzione dell'elevazione col codice ANTC di Martin Macaš e Rastislav Galuščák (2009).", "Method of Bill Siino KB2SA (feed and dish in one model). Antenna temperature and G/T against elevation with the ANTC code by Martin Macaš and Rastislav Galuščák (2009)."),
     ('qualsiasi frequenza da 1200 a 9500 MHz, anche fuori dalle bande (es. 8400 MHz)', 'any frequency from 1200 to 9500 MHz, also outside the bands (e.g. 8400 MHz)'),
     ('Feed + parabola nello stesso modello', 'Feed + dish in one model'),
     ("simula il feed davanti alla parabola, con i supporti: si vede l'interazione tra feed e parabola (guadagno, isolamento S12, rapporto assiale, lobo) che l'analisi del solo feed non vede. Richiesta di Bill KB2SA. Molto più lunga del solo feed", 'simulates the feed in front of the dish, with the struts: it shows the interaction between feed and dish (gain, S12 isolation, axial ratio, pattern) that the analysis of the feed alone misses. Asked for by Bill KB2SA. Much longer than the feed alone'),
