@@ -1,8 +1,8 @@
-name: FeedLab per Windows e Linux
+name: FeedLab LSC per Windows e Linux
 
 on:
+  # FeedLab LSC: no automatic release on every push to main (see PIANO_LSC.md); releases only from a v* tag
   push:
-    branches: [main]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:

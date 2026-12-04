@@ -16,7 +16,7 @@ def test_list_and_download_with_fake_github():
     assert got[0]["folder"] == "fD0.40" and got[0]["pdf"].endswith("projects/fD0.40/a_10GHz.pdf") and got[0]["step"] is None
     assert got[1]["folder"] == ""
     assert pub.download("projects/x.feedlab.json", fetch=lambda url, t: url.encode()).decode().startswith(
-        "https://raw.githubusercontent.com/IZ0JNY/FeedLab/main/projects/")
+        "https://raw.githubusercontent.com/IZ0JNY/FeedLab-LSC/main/projects/")
 
 
 def test_repository_projects_are_complete_and_load():

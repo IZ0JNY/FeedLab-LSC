@@ -12,8 +12,8 @@ import os
 import re
 import urllib.request
 
-API_URL = "https://api.github.com/repos/IZ0JNY/FeedLab/releases/latest"
-RELEASES_URL = "https://github.com/IZ0JNY/FeedLab/releases"
+API_URL = "https://api.github.com/repos/IZ0JNY/FeedLab-LSC/releases/latest"
+RELEASES_URL = "https://github.com/IZ0JNY/FeedLab-LSC/releases"
 
 # headings of the release-notes sections (windows/RELEASE_NOTES.md)
 _SECTION = {"it": "Novità", "en": "What's new"}

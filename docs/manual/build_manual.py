@@ -42,7 +42,7 @@ COVER_TXT = {
                plate="Piastrina λ/4 WR-90 del W2IMU: quote in mm dal disegno PDF di FeedLab",
                names=["Axial Corrugated", "VE4MA (choke)", "Chaparral", "Skobelev", "Pickett-Potter"],
                version="Versione", author="Software progettato da Ivan De Cesaris, IZ0JNY",
-               license="Software libero GNU GPL v3 · github.com/IZ0JNY/FeedLab",
+               license="Software libero GNU GPL v3 · github.com/IZ0JNY/FeedLab-LSC",
                toc="Indice", page="pag."),
     "en": dict(kicker="Microwave feed / illuminator design laboratory",
                title="User Manual", band="10 – 134 GHz",
@@ -53,7 +53,7 @@ COVER_TXT = {
                plate="W2IMU λ/4 WR-90 plate: dimensions in mm from FeedLab's PDF drawing",
                names=["Axial Corrugated", "VE4MA (choke)", "Chaparral", "Skobelev", "Pickett-Potter"],
                version="Version", author="Software designed by Ivan De Cesaris, IZ0JNY",
-               license="Free software GNU GPL v3 · github.com/IZ0JNY/FeedLab",
+               license="Free software GNU GPL v3 · github.com/IZ0JNY/FeedLab-LSC",
                toc="Contents", page="p."),
 }
 

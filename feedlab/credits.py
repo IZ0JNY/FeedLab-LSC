@@ -8,7 +8,7 @@ from . import __version__, dishes
 
 AUTHOR = "Ivan De Cesaris, IZ0JNY"
 EMAIL = "ivan@iz0jny.it"
-REPO = "https://github.com/IZ0JNY/FeedLab"
+REPO = "https://github.com/IZ0JNY/FeedLab-LSC"
 COPYRIGHT = "© 2026 Ivan De Cesaris, IZ0JNY"
 LICENSE_NAME = "GNU General Public License v3.0 o successiva (GPL-3.0-or-later)"
 LICENSE_URL = "https://www.gnu.org/licenses/gpl-3.0.html"
