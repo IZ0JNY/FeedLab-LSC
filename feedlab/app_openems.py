@@ -320,11 +320,13 @@ def dish_option(S, geo, dish, key: str = "oems_dish") -> tuple[dict, bool]:
             pc_mm = _phase_centre_mm(tuple(geo.staircase()), float(geo.f_ghz), float(dish.fD), float(blk))
     except Exception:
         pc_mm = 0.0
+    if geo.kind == "kb2sa":            # the fast model does not see the choke: KB2SA found the focus 65 mm inside the
+        pc_mm = -65.0 * 1.296 / float(geo.f_ghz)       # feed at 1296 MHz (scaled with λ)
     from feedlab import rxchain
     ch = {**rxchain.default_chain("prime"), **(S.get("rx_chain") or {})}
     lau = getattr(geo, "coax", None)
     c = st.columns(3, vertical_alignment="bottom")
-    foc = c[0].number_input("Fuoco della parabola dall'apertura del feed (mm)", -2000.0, 2000.0, round(pc_mm, 1), 1.0,
+    foc = c[0].number_input("Posizione del feed: fuoco dall'apertura (mm)", -2000.0, 2000.0, round(pc_mm, 1), 1.0,
                             key=f"{key}_foc_{geo.kind}_{geo.f_ghz:g}",
                             help="+ = fuoco davanti all'apertura, − = dentro il feed. Il valore proposto è il centro di "
                                  "fase del feed; per i feed a choke cade spesso dentro il feed (KB2SA: 65 mm a 23 cm)")
@@ -346,6 +348,12 @@ def dish_option(S, geo, dish, key: str = "oems_dish") -> tuple[dict, bool]:
                              "l'analisi rapida."))
     notes.append(i18n.tr("Il feed resta a piena risoluzione; nell'aria e sulla parabola vale «Celle per λ in aria»."))
     st.caption(" ".join(notes))
+    with st.expander("🧊 Modello 3D: parabola + feed", expanded=True):
+        from feedlab import dish_fullwave
+        st.plotly_chart(dish_fullwave.model_figure(geo, pay, height=460), width="stretch", key=f"{key}_3d")
+        st.caption(i18n.tr("Il modello che va in simulazione: feed col fondo e le sonde, parabola, supporti e il fuoco "
+                           "(punto rosso). Per spostare il feed cambia «Posizione del feed»: + avvicina il fuoco alla "
+                           "parabola rispetto all'apertura, − lo porta dentro il feed."))
     return pay, both and two
 
 
@@ -407,6 +415,9 @@ def _new_section(S, geo, dish):
                            "vedrebbe: nel modello le pareti sono ispessite verso l'esterno di {d:.2f} mm (le superfici "
                            "interne restano dove sono).").format(t=float(geo.params.get("wall") or 0), d=_th))
     dish_pay, both = dish_option(S, geo, dish) if lau is not None else ({}, False)
+    if dish_pay and max(cells_list or [100]) > 100:
+        st.caption(i18n.tr("Con la parabola nel modello bastano 100 celle per λ nel feed: con di più la simulazione "
+                           "dura molto di più (le celle crescono col cubo)."))
     sweep = None
     if mode == "Sweep di un parametro":
         tun = explore.OEMS_TUNABLE.get(geo.kind)
@@ -449,7 +460,7 @@ def _new_section(S, geo, dish):
             plan.append((f"{cl} {i18n.tr('celle/λ')}" if mode != "Singola simulazione" else "", geo, cfg_for(cl)))
     if dish_pay:                                 # feed + dish: say it in the name; one run per probe for CP
         import dataclasses as _dc
-        tag = f"+ {i18n.tr('parabola')} {dish.D_mm:g} mm"
+        tag = f"feed + {i18n.tr('parabola')} {dish.D_mm:g} mm"
         if both:
             plan = [(" · ".join(x for x in (lab, tag, f"{i18n.tr('sonda')} {k}") if x), g,
                      _dc.replace(cf, excite_port=k)) for lab, g, cf in plan for k in (1, 2)]
@@ -654,6 +665,7 @@ def _rx_and_focus(d0):
 
 
 def _results_section(S, geo, dish, polar_fig):
+    _cst_farfield_section()
     done = [j for j in openems_local.list_jobs() if j["has_results"]]
     up = st.file_uploader("…oppure carica un results.json (da un altro PC)", type="json", key="oems_up")
     if up is not None:
@@ -917,7 +929,7 @@ def _dish_view(S, results, done, spec):
                       yaxis2=dict(overlaying="y", side="right", title="K"))
     st.plotly_chart(fig, width="stretch")
     at = {x["elev"]: x for x in gt["rows"]}
-    st.caption(i18n.tr("Guadagno all'ingresso dell'LNA {g:.2f} dBi (NF {nf:g} dB, perdite {l:g} dB, rugosità {rms:g} mm, "
+    st.caption(i18n.tr("Guadagno all'ingresso dell'LNA {g:.2f} dBi (NF {nf:.2f} dB, perdite {l:.2f} dB, rugosità {rms:.2f} mm, "
                        "dalla sezione «Parabola e ricevitore»). T antenna a 10°/30°/90°: {t10:.1f} / {t30:.1f} / "
                        "{t90:.1f} K. Metodo ANTC (M. Macaš, R. Galuščák): il lobo intero pesato con la temperatura di "
                        "cielo e terreno, girando l'antenna dallo zenit all'orizzonte.").format(
@@ -925,7 +937,49 @@ def _dish_view(S, results, done, spec):
         t30=at[30.0]["t_ant"], t90=at[90.0]["t_ant"]))
     csv = "elev_deg,t_ant_K,t_sys_K,g_over_t_dB\n" + "".join(
         f"{x['elev']:g},{x['t_ant']:.2f},{x['t_sys']:.2f},{x['g_over_t_db']:.3f}\n" for x in gt["rows"])
-    st.download_button("G/T vs elevazione (.csv)", csv, file_name="feedlab_gt_vs_elevation.csv", mime="text/csv")
+    c = st.columns(2)
+    c[0].download_button("G/T vs elevazione (.csv)", csv, file_name="feedlab_gt_vs_elevation.csv", mime="text/csv")
+    if c[1].button("Campo lontano in formato CST (.txt, per ANTC)", key="oems_dish_cst"):
+        S["oems_dish_cst"] = dish_fullwave.write_cst_farfield(fld)
+    if S.get("oems_dish_cst"):
+        c[1].download_button("Scarica il campo lontano (.txt)", S["oems_dish_cst"], file_name="feedlab_farfield_cst.txt",
+                             mime="text/plain", help="stesso formato dell'export ASCII di CST (θ, φ a passi di 1°): si "
+                                                     "usa con il codice Matlab ANTC di Bill KB2SA")
+
+
+def _cst_farfield_section():
+    """FeedLab LSC: G/T against elevation from a CST far field of the whole antenna (the ANTC input of Bill KB2SA)."""
+    from feedlab import dish_fullwave
+    with st.expander("📥 Campo lontano CST dell'antenna intera: T antenna e G/T in funzione dell'elevazione"):
+        st.caption("Per chi simula parabola + feed in CST, come Bill KB2SA: esporta il campo lontano (Farfield > Export, "
+                   "ASCII, θ e φ a passi di 1°) e caricalo qui. FeedLab fa il calcolo di ANTC (M. Macaš, R. Galuščák).")
+        up = st.file_uploader("Campo lontano CST (.txt)", type=["txt", "dat"], key="oems_cst_ff")
+        if up is None:
+            return
+        try:
+            ff = dish_fullwave.read_cst_farfield(up.getvalue().decode("utf-8", "replace"))
+        except Exception as e:
+            st.error(i18n.tr("File non leggibile: {e}").format(e=e))
+            return
+        c = st.columns(4)
+        f = c[0].number_input("Frequenza (MHz)", 1000.0, 10000.0, 1296.0, 1.0, key="oems_cst_f")
+        nf = c[1].number_input("NF LNA (dB)", 0.05, 5.0, 0.3, 0.05, key="oems_cst_nf")
+        loss = c[2].number_input("Perdita linea (dB)", 0.0, 3.0, 0.0, 0.05, key="oems_cst_loss")
+        model = c[3].radio("Cielo e terreno", ["antc", "feedlab"], horizontal=True, key="oems_cst_sky",
+                           format_func={"antc": "ANTC (KB2SA)", "feedlab": "atmosfera FeedLab"}.get)
+        els = list(range(0, 91, 2))
+        ta = dish_fullwave.antenna_temp_curve(ff["theta"], ff["phi"], ff["value"], els, model, f_ghz=f / 1000)
+        from feedlab import rxchain, noise as _noise
+        g = float(ff["value"].max()) * 10 ** (-loss / 10)
+        gt = [10 * np.log10(g / rxchain.system_temp(t, loss, _noise.receiver_temp(nf))["sys"]) for t in ta]
+        fig = go.Figure(go.Scatter(x=els, y=gt, name="G/T (dB/K)"))
+        fig.add_trace(go.Scatter(x=els, y=ta, name="T antenna (K)", yaxis="y2", line=dict(dash="dot")))
+        fig.update_layout(xaxis_title=i18n.tr("elevazione °"), yaxis_title="G/T dB/K", height=360,
+                          yaxis2=dict(overlaying="y", side="right", title="K"))
+        st.plotly_chart(fig, width="stretch")
+        st.caption(i18n.tr("{q} massima {d:.2f} dBi · T antenna a 10°/30°/90°: {a:.1f} / {b:.1f} / {c:.1f} K.").format(
+            q=i18n.tr("Guadagno" if ff["quantity"] == "gain" else "Direttività"), d=10 * np.log10(ff["value"].max()),
+            a=ta[5], b=ta[15], c=ta[45]))
 
 
 def _compare_view(results, spec):

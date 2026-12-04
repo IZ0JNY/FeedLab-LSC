@@ -951,7 +951,8 @@ with st.sidebar:
     # rectangular waveguide the feed is screwed to (through the λ/4 plate): the usual ones for the band
     # (10 GHz WR-90 or WR-75, 24 GHz WR-42, 47 GHz WR-22 or WR-19 …). It drives the matching plate, the flange
     # drilling and the square base.
-    _wgs = _sug(S.f_ghz) if S.f_ghz else []
+    # FeedLab LSC: coaxial output only (Ivan), also on the free frequencies up to 9.5 GHz where WR-90/WR-112 exist
+    _wgs = _sug(S.f_ghz) if S.f_ghz and S.f_ghz > F_MAX_GHZ + 1e-9 else []
     _round = bool(_wgs) and all(_fl.FLANGES.get(w) is not None and _fl.FLANGES[w].shape == "round" for w in _wgs)
     if _round:                                    # from 47 GHz: round MIL flanges (UG-383/385/387)
         _wr_label = "Guida d'onda, flangia rotonda"

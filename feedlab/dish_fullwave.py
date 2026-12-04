@@ -243,3 +243,154 @@ def same_model(a: DeepResult, b: DeepResult) -> bool:
         return False
     keys = ("dish", "cells_per_lambda", "air_cells_per_lambda", "f_lo", "f_hi")
     return all(ca.get(k) == cb.get(k) for k in keys) and a.geometry.get("polys") == b.geometry.get("polys")
+
+
+# ------------------------------------------------------------------ 3D view of the model (feed + dish + struts)
+def _lathe(r, z, n_phi: int = 48):
+    """Surface of revolution of the polyline (r, z) about the z axis: vertices and triangles."""
+    r, z = np.asarray(r, float), np.asarray(z, float)
+    ph = np.linspace(0, 2 * np.pi, n_phi, endpoint=False)
+    v = np.stack([np.outer(r, np.cos(ph)).ravel(), np.outer(r, np.sin(ph)).ravel(), np.repeat(z, n_phi)], axis=1)
+    f = []
+    m = len(r)
+    for i in range(m - 1):
+        for j in range(n_phi):
+            a, b = i * n_phi + j, i * n_phi + (j + 1) % n_phi
+            c, d = a + n_phi, b + n_phi
+            f += [(a, b, d), (a, d, c)]
+    return v, np.array(f, int)
+
+
+def _tube(p0, p1, rad: float, n: int = 12):
+    p0, p1 = np.asarray(p0, float), np.asarray(p1, float)
+    d = p1 - p0
+    L = np.linalg.norm(d)
+    w = d / L
+    u = np.cross(w, [0.0, 0.0, 1.0] if abs(w[2]) < 0.9 else [1.0, 0.0, 0.0])
+    u /= np.linalg.norm(u)
+    vv = np.cross(w, u)
+    ang = np.linspace(0, 2 * np.pi, n, endpoint=False)
+    ring = rad * (np.outer(np.cos(ang), u) + np.outer(np.sin(ang), vv))
+    v = np.vstack([p0 + ring, p1 + ring])
+    f = []
+    for j in range(n):
+        a, b = j, (j + 1) % n
+        f += [(a, b, b + n), (a, b + n, a + n)]
+    return v, np.array(f, int)
+
+
+def model_figure(geo, dish: dict, height: int = 520):
+    """Plotly 3D view of what the openEMS / CST model holds: the feed (body of revolution), its probes, the
+    paraboloid, the struts and the focus. Same coordinates as the model (mm): feed axis z, dish in front (+z)."""
+    import plotly.graph_objects as go
+    from .i18n import tr as _tr
+    light = dict(ambient=0.5, diffuse=0.8, specular=0.3)
+    tr = []
+
+    def mesh(v, f, color, name, opacity=1.0, show=True):
+        tr.append(go.Mesh3d(x=v[:, 0], y=v[:, 1], z=v[:, 2], i=f[:, 0], j=f[:, 1], k=f[:, 2], color=color,
+                            opacity=opacity, flatshading=True, lighting=light, name=name, showlegend=show,
+                            hoverinfo="name"))
+    first = True
+    for p in geo.polygons:
+        r, z = [float(a) for a, _ in p], [float(b) for _, b in p]
+        v, f = _lathe(r + [r[0]], z + [z[0]])
+        mesh(v, f, "#b87333", "feed", show=first)
+        first = False
+    cx = getattr(geo, "coax", None)
+    if cx is not None:
+        r_in = float(geo.r_input)
+        t0 = float(geo.params.get("flange_thickness") or 0.0)
+        v, f = _lathe([0.0, r_in, r_in, 0.0], [0.0, 0.0, t0 or 1.0, t0 or 1.0])
+        mesh(v, f, "#8c5a2b", "backshort", show=False)
+        for k, z in enumerate(cx.probe_z):
+            a = np.radians(90.0 * k)
+            u = np.array([np.cos(a), np.sin(a), 0.0])
+            zz = t0 + float(z)
+            v, f = _tube(u * (r_in - cx.probe_len) + [0, 0, zz], u * r_in + [0, 0, zz], 0.5 * cx.probe_diam)
+            mesh(v, f, "#ffd700", f"{_tr('sonda')} {k + 1}")
+    if dish:
+        R, fl = 0.5 * dish["D"], dish["f"]
+        z_v = dish["z_focus"] + fl
+        r = np.linspace(0.0, R, 40)
+        v, f = _lathe(r, z_v - r ** 2 / (4 * fl), 72)
+        mesh(v, f, "#9aa7b4", _tr("parabola"), opacity=0.55)
+        st = dish.get("struts") or {}
+        for k in range(int(st.get("n") or 0)):
+            a = np.radians(st["angle0"] + 360.0 * k / st["n"])
+            u = np.array([np.cos(a), np.sin(a), 0.0])
+            r_rim = R - 0.5 * st["w"]
+            p1 = u * r_rim + [0, 0, z_v - r_rim ** 2 / (4 * fl)]
+            p0 = u * st["r_feed"] + [0, 0, st["z_feed"]]
+            v, f = _tube(p0, p1, 0.5 * st["w"])
+            mesh(v, f, "#444444" if st["mat"] == "metal" else "#c8e6a0", _tr("supporti"), show=k == 0)
+        tr.append(go.Scatter3d(x=[0], y=[0], z=[dish["z_focus"]], mode="markers", marker=dict(size=5, color="red"),
+                               name=_tr("fuoco")))
+    fig = go.Figure(tr)
+    fig.update_layout(height=height, margin=dict(l=0, r=0, t=10, b=0), legend=dict(orientation="h"),
+                      scene=dict(aspectmode="data", xaxis_title="x mm", yaxis_title="y mm", zaxis_title="z mm",
+                                 camera=dict(eye=dict(x=1.6, y=-1.3, z=0.5), up=dict(x=0, y=0, z=1))))
+    return fig
+
+
+# ------------------------------------------------------------------ CST far-field text files (ANTC input)
+def read_cst_farfield(text: str) -> dict:
+    """Far field exported by CST (Farfield > Export > ASCII, θ/φ grid, the format ANTC reads): returns theta, phi
+    (deg), the directivity or gain grid (linear, [theta, phi]) and which quantity it is. The grid must be regular."""
+    lines = [ln for ln in text.splitlines() if ln.strip()]
+    head = lines[0] if lines else ""
+    rows = []
+    for ln in lines:
+        try:
+            v = [float(x) for x in ln.replace(",", " ").split()]
+        except ValueError:
+            continue
+        if len(v) >= 3:
+            rows.append(v[:3])
+    a = np.array(rows, float)
+    if a.size == 0:
+        raise ValueError("no numeric rows")
+    th, ph = np.unique(np.round(a[:, 0], 6)), np.unique(np.round(a[:, 1], 6))
+    if len(th) * len(ph) != len(a):
+        raise ValueError("the far field is not a regular theta/phi grid")
+    it = np.searchsorted(th, np.round(a[:, 0], 6))
+    ip = np.searchsorted(ph, np.round(a[:, 1], 6))
+    grid = np.empty((len(th), len(ph)))
+    grid[it, ip] = a[:, 2]
+    unit_db = "dB" in head or grid.min() < 0
+    quantity = "gain" if ("Gain" in head or "gain" in head) else "directivity"
+    if ph[-1] - ph[0] > 359.5:                 # 0 and 360 both present: drop 360 (same direction)
+        ph, grid = ph[:-1], grid[:, :-1]
+    return {"theta": th, "phi": ph, "value": 10 ** (grid / 10) if unit_db else grid, "quantity": quantity,
+            "header": head.strip()}
+
+
+def antenna_temp_curve(theta, phi, value, elevs, model: str = "antc", tilt_phi_deg: float = 90.0, f_ghz: float = 1.296,
+                       zenith_db: float = 0.05) -> list[float]:
+    prof = noise.brightness_profile(model, f_ghz, zenith_db)
+    return [noise.antenna_temp_pattern(theta, phi, value, float(el), prof, tilt_phi_deg) for el in elevs]
+
+
+def write_cst_farfield(df: DishField) -> str:
+    """The whole antenna's far field in CST's ASCII layout on a 1° grid (θ 0-180, φ 0-359), as ANTC reads it:
+    Theta, Phi, Dir.Abs, Dir.Th, Dir.Ph, Left, Right (dBi)."""
+    from scipy.interpolate import RegularGridInterpolator
+    w = noise._sphere_weights(df.theta, df.phi)
+    U = df.power()
+    k = 4 * math.pi / float((U * w).sum())
+    ER, EL = df.circular()
+    comps = [U, np.abs(df.Et) ** 2, np.abs(df.Ep) ** 2, np.abs(EL) ** 2, np.abs(ER) ** 2]
+    ph_ext = np.concatenate([df.phi, [df.phi[0] + 360.0]])
+    th1, ph1 = np.arange(0.0, 181.0), np.arange(0.0, 360.0)
+    T, P = np.meshgrid(th1, ph1, indexing="ij")
+    pts = np.stack([T.ravel(order="F"), P.ravel(order="F")], axis=1)      # θ fastest, as CST/ANTC
+    cols = []
+    for c in comps:
+        c_ext = np.concatenate([c, c[:, :1]], axis=1)
+        f = RegularGridInterpolator((df.theta, ph_ext), c_ext * k)
+        cols.append(10 * np.log10(np.maximum(f(pts), 1e-30)))
+    out = ["Theta [deg.]    Phi [deg.]     Dir.Abs [dBi  ]    Dir.Th [dBi  ]    Dir.Ph [dBi  ]      Left [dBi  ]     "
+           "Right [dBi  ] ", "-" * 122]
+    for i, (t, p) in enumerate(pts):
+        out.append("%8.3f        %8.3f        " % (t, p) + "    ".join("%14.3e" % c[i] for c in cols))
+    return "\n".join(out) + "\n"

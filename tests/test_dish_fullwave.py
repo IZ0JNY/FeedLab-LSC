@@ -123,3 +123,22 @@ def test_cst_macro_coax_and_dish(kb2sa_2p):
     # feed alone: no dish, still the coax ports
     m0 = sim_export.cst_macro(geo)
     assert "paraboloid" not in m0 and m0.count("With DiscretePort") == 2
+
+
+def test_cst_farfield_old_and_new_layouts():
+    """CST 2008 export (θ fastest, dBi) and the newer layout (Abs(Dir.), φ fastest, 0-360) read the same."""
+    th, ph = np.arange(0.0, 181.0, 5.0), np.arange(0.0, 360.0, 5.0)
+    TH, PH = np.meshgrid(th, ph, indexing="ij")
+    D = 10 * np.log10(np.maximum(np.cos(np.radians(TH)), 0) ** 8 * 400 + 1e-3)
+    old = ["Theta [deg.]    Phi [deg.]     Dir.Abs [dBi  ]", "-" * 40]
+    old += ["%g %g %.6e" % (t, p, D[i, j]) for j, p in enumerate(ph) for i, t in enumerate(th)]
+    ph360 = np.append(ph, 360.0)
+    new = [" Theta [deg.]  Phi   [deg.]  Abs(Dir.)[dBi   ]   Abs(Theta)[dBi   ]  Phase(Theta)[deg.]", "-" * 60]
+    new += ["%g %g %.6e 0 0" % (t, p, D[i, j % len(ph)]) for i, t in enumerate(th) for j, p in enumerate(ph360)]
+    a = dish_fullwave.read_cst_farfield("\n".join(old))
+    b = dish_fullwave.read_cst_farfield("\r\n".join(new))
+    assert a["value"].shape == b["value"].shape == (len(th), len(ph))
+    assert np.allclose(a["value"], b["value"]) and abs(10 * np.log10(a["value"].max()) - D.max()) < 1e-6
+    lin = dish_fullwave.read_cst_farfield("\n".join(["Theta Phi Gain"] + [
+        "%g %g %.6e" % (t, p, 10 ** (D[i, j] / 10)) for j, p in enumerate(ph) for i, t in enumerate(th)]))
+    assert lin["quantity"] == "gain" and np.allclose(lin["value"], a["value"])
