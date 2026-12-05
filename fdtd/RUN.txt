@@ -1,1 +1,1 @@
-verify_septum.py feed om6aa 1.296 100 1
+verify_step.py step/kb2sa_1p9m.json 1 100 16 35
