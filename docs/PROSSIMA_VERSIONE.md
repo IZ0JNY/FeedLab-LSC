@@ -2,6 +2,7 @@
 
 | # | Richiesta | Stato |
 |---|---|---|
+| D1 | **💙 Sostieni FeedLab nei Credits**: riquadro azzurro stretto con il testo di Ivan («FeedLab è il frutto di centinaia di ore di progettazione e sviluppo. Se lo usi e lo apprezzi, considera una piccola donazione per il suo continuo sviluppo. FeedLab te ne sarà grato!»); sotto sei piccoli feed colorati nel metallo di ogni livello (Alluminio 5 €, Ottone 10 €, Rame 20 €, Argento 50 €, Oro 100 €, Platino = offerta libera, predefinito): si sceglie il livello e si preme il pulsante grande sopra «💳 Dona con PayPal (livello, importo)», che apre PayPal con quell'importo. Nessuna menzione dei donatori. Cifre dei livelli anche in note di rilascio, README e manuali §19.1 | ✅ fatto |
 
 ---
 

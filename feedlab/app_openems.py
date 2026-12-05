@@ -305,7 +305,7 @@ def dish_option(S, geo, dish, key: str = "oems_dish") -> tuple[dict, bool]:
                           "vede. Richiesta di Bill KB2SA. Molto più lunga del solo feed")
     if not on:
         return {}, False
-    st.caption("Metodo di Bill Siino KB2SA (feed e parabola nello stesso modello). Temperatura d'antenna e G/T in "
+    st.caption("Metodo di Bill KB2SA (feed e parabola nello stesso modello). Temperatura d'antenna e G/T in "
                "funzione dell'elevazione col codice ANTC di Martin Macaš e Rastislav Galuščák (2009).")
     if dish is None or dish.kind != "prime":
         st.warning("Per ora il modello feed + parabola copre le parabole a fuoco primario: scegli una parabola primo "
@@ -1009,13 +1009,14 @@ def _compare_view(results, spec):
 
 
 # ================================================================== entry point
-def render(S, geo, polar_fig):
+def render(S, geo, polar_fig, feed_dish=None):
     st.header("Deep analysis full-wave con openEMS (opzionale)")
     st.caption("FeedLab funziona anche senza openEMS: le altre schede usano il simulatore rapido (secondi). openEMS (FDTD, "
                "gratuito) serve solo se vuoi un'analisi di riferimento: una simulazione richiede da alcuni minuti a ore, "
                "per questo la avvii tu, quando serve, e gira in background.")
     dish = S.dish or wizard.dish_from_prime(600, 0.6)
-    t = st.tabs(["① Installazione openEMS", "② Nuova analisi", "③ Simulazioni", "④ Risultati", "⑤ Space mapping"])
+    t = st.tabs(["① Installazione openEMS", "② Nuova analisi", "③ Simulazioni", "④ Risultati", "⑤ Space mapping",
+                 "⑥ Simulazione feed + parabola"])
     with t[0]:
         _install_section(S)
     with t[1]:
@@ -1026,6 +1027,9 @@ def render(S, geo, polar_fig):
         _results_section(S, geo, dish, polar_fig)
     with t[4]:
         _spacemap_section(S, geo, dish)
+    with t[5]:          # scripts for openEMS / CST with the dish in front (Ivan, 2026-12-05: from the Drawing tab)
+        if feed_dish is not None:
+            feed_dish()
 
 
 # ================================================================== 5. space mapping

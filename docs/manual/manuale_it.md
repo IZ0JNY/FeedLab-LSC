@@ -72,7 +72,7 @@ Il programma nasce da un'idea semplice: la simulazione numerica dei feed non dev
 | Novità | Dove | Paragrafo |
 |---|---|---|
 | **FeedLab 1.0.0**: prima versione stabile, senza più la dicitura BETA TEST (segue la 0.4.35) | barra laterale · ℹ️ Credits | §4.4 |
-| **☕ Offrimi un caffè**: FeedLab resta gratuito; chi vuole può sostenerlo con una donazione PayPal (Alluminio, Ottone, Rame, Argento, Oro, Platino) e viene inserito tra gli sponsor nei crediti. Gli stessi pulsanti sono in fondo alla pagina di download | ℹ️ Credits | §19 |
+| **💙 Sostieni FeedLab LSC**: riquadro in evidenza con sei piccoli feed colorati nel metallo di ogni livello (Alluminio 5 €, Ottone 10 €, Rame 20 €, Argento 50 €, Oro 100 €, Platino offerta libera): scegli il livello e premi **Dona con PayPal**. Gli stessi livelli sono anche in fondo alla pagina di download | ℹ️ Credits | §19 |
 
 ## 2. Teoria dei feed in breve
 
@@ -874,6 +874,8 @@ Una riga verde conferma la **foratura della base** attiva ("Foratura della base 
 
 ### 15.2 Script per simulatori full-wave (openEMS, CST)
 
+Dopo la 0.2.0 questa sezione è nella scheda 🖥️ Full-wave openEMS, sotto-scheda **⑥ Simulazione feed + parabola** (non più in Disegno & STEP), senza piastrina λ/4 né guida WR.
+
 ![Script per openEMS e macro per CST]({IMG}/s29_scripts.jpg)
 
 Per chi ha openEMS o CST Studio Suite su un altro PC: il feed progettato, con porta guida d'onda TE11, contorni aperti e monitor del campo lontano, pronto da simulare. Ogni ZIP contiene le istruzioni (LEGGIMI).
@@ -1133,9 +1135,9 @@ La scheda riporta autore e versione, la **licenza** (GNU GPL v3 o successiva: pu
 
 Chi prova FeedLab, segnala errori e condivide misure viene citato qui e nel file `CONTRIBUTORS.md` del repository.
 
-### 19.1 ☕ Offrimi un caffè
+### 19.1 💙 Sostieni FeedLab LSC
 
-FeedLab è gratuito e ha richiesto centinaia di ore di sviluppo. Se vuoi sostenerlo, puoi fare una donazione con PayPal: chi dona viene inserito tra gli sponsor nei crediti. In cima ai Credits ci sono sei pulsanti piccoli, **Alluminio**, **Ottone**, **Rame**, **Argento**, **Oro** e **Platino** (importo libero, per chi vuole dare di più): ognuno apre la pagina di donazione PayPal nel browser. Gli stessi pulsanti sono in fondo alla pagina di download su GitHub. Nel messaggio PayPal scrivi il nominativo da inserire tra gli sponsor. L'elenco degli sponsor è solo su GitHub, nel file `SPONSORS.md` del repository, così si aggiorna senza una nuova versione: nei Credits c'è il link **🏅 Elenco degli sponsor su GitHub**.
+In cima ai Credits c'è il riquadro azzurro **💙 Sostieni FeedLab LSC**: «FeedLab LSC è il frutto di centinaia di ore di progettazione e sviluppo. Se lo usi e lo apprezzi, considera una piccola donazione per il suo continuo sviluppo. FeedLab LSC te ne sarà grato!» Sotto il pulsante ci sono sei piccoli feed, ognuno colorato nel metallo del suo livello: **Alluminio 5 €**, **Ottone 10 €**, **Rame 20 €**, **Argento 50 €**, **Oro 100 €** e **Platino**, che è l'offerta libera (scelto all'apertura). Premi il pulsante sotto il feed per scegliere il livello: il feed scelto ha la cornice blu. Il pulsante grande **💳 Dona con PayPal** mostra il livello scelto e apre nel browser la pagina di donazione PayPal con quell'importo (con Platino l'importo lo scrivi tu). Gli stessi livelli sono in fondo alla pagina di download su GitHub.
 
 ## 20. Esempio completo: feed EME a 24 GHz per una offset da 2.4 m
 

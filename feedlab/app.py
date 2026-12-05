@@ -291,6 +291,7 @@ def angle_at_db(theta_deg, level_db, at=-10.0) -> float | None:
 _INFO_DELTA = {"delta_color": "off", **({"delta_arrow": "off"} if "delta_arrow" in inspect.signature(_st.metric).parameters
                                          else {})}
 FILL_3D = 0.90         # every 3D view shows the whole part at 90 % of the largest size that fits the window (Ivan)
+LOBE_FILL_3D = 0.95    # 3D lobe: the circle it can turn in fills 95 % of the plot (whole lobe at any angle, Ivan)
 _ORTHO = 0.463         # orthographic camera: an axis with aspectratio 1 spans this fraction of the plot height (measured)
 
 
@@ -313,14 +314,17 @@ def _bbox3d(fig):
     return pts.min(axis=0), pts.max(axis=0), pts
 
 
-def _far(fig, fill: float = FILL_3D, width_px: int = 900, h_min: int = 360, h_max: int = 820):
+def _far(fig, fill: float = FILL_3D, width_px: int = 900, h_min: int = 360, h_max: int = 820, any_turn: bool = False):
     """Fit a 3D view: the whole part fills `fill` of the plot, centred, and the plot height follows the part's
     shape (a squat feed gets a lower plot instead of a big empty page).
 
     Orthographic camera (Ivan, 2026-12-02): with plotly's perspective camera the part had to be seen from close
     up to fill the frame, and a round plate looked bent. In orthographic projection the size on screen does not
     depend on the camera distance or on the plot width: aspectratio 1 is _ORTHO of the plot height, and the part is scaled through
-    aspectratio. `width_px` is the narrowest plot width the part must also fit in."""
+    aspectratio. `width_px` is the narrowest plot width the part must also fit in.
+
+    any_turn (3D lobe, Ivan 2026-12-05): the frame holds the sphere around the middle of the data, so the whole
+    lobe stays visible however it is turned with the mouse, for any feed, band and dynamic range."""
     bb = _bbox3d(fig)
     eye = fig.layout.scene.camera.eye
     e = np.array([eye.x, eye.y, eye.z], float) if eye.x is not None else np.array([1.25, 1.25, 1.25])
@@ -335,6 +339,9 @@ def _far(fig, fill: float = FILL_3D, width_px: int = 900, h_min: int = 360, h_ma
     r_ = np.cross(f_, up); r_ /= np.linalg.norm(r_); u_ = np.cross(r_, f_)
     px, py = pts @ r_, pts @ u_
     ex, ey = float(np.ptp(px)), float(np.ptp(py))   # projected size (longest side of the part = 1)
+    if any_turn:                                    # turning about the middle never leaves this circle
+        ex = ey = 2.0 * float(np.max(np.linalg.norm(pts, axis=1)))
+        px = py = np.zeros(1)
     top = (fig.layout.margin.t if fig.layout.margin.t is not None else 40) if fig.layout.title.text else 0
     leg = 40 if any(getattr(t, "showlegend", None) for t in fig.data) and fig.layout.legend.orientation == "h" else 0
     h = int(min(max(0.75 * width_px * ey / max(ex, 1e-9) + top + leg, h_min), h_max))
@@ -417,7 +424,7 @@ def lobe3d_fig(p: patterns.Pattern, floor: float = -35):
     fig.update_layout(height=560, scene=dict(aspectmode="data", xaxis_title="x (piano E)", yaxis_title="y (piano H)",
                                              zaxis_title="z (verso il riflettore)"),
                       title="Lobo di irradiazione 3D del feed (normalizzato)")
-    return _far(fig)
+    return _far(fig, fill=LOBE_FILL_3D, any_turn=True)
 
 
 def model3d_fig(geo, cut: bool):
@@ -1440,8 +1447,8 @@ with tabs[1], contextlib.suppress(_Skip):
         if "base_t_in" not in S:
             S["base_t_in"] = S.get("base_t")
         st.number_input("Spessore parete (mm)", 0.2, 10.0, step=0.05, key="wall_in",
-                        help="lamiera calandrata o tubo commerciale: di solito 2 mm su 23 cm, 1,5 mm su 13 e 9 cm, "
-                             "1 mm su 6 cm (lamiere standard 0,5 · 0,8 · 1 · 1,2 · 1,5 · 2 · 2,5 · 3 mm)")
+                        help="lamiera calandrata o tubo commerciale: si parte da 2,5 mm su tutte le bande "
+                             "(lamiere standard 0,5 · 0,8 · 1 · 1,2 · 1,5 · 2 · 2,5 · 3 mm)")
         if not isinstance(geo, geometry.RectHornGeometry):
             st.number_input("Spessore piastra di fondo (mm)", min_value=1.0, max_value=30.0, step=0.5,
                             key="base_t_in", placeholder=i18n.tr("automatico") + f" ({geo.params.get('flange_thickness', 0):.2f})",
@@ -1698,7 +1705,8 @@ with tabs[5], contextlib.suppress(_Skip):
 # ---------------------------------------------------------------- 6 export
 @_fragment
 def _sim_export_section(geo, fname):
-    """Scripts for other full-wave programs: openEMS (Python) and CST Studio Suite (VBA macro)."""
+    """Scripts for other full-wave programs: openEMS (Python) and CST Studio Suite (VBA macro), with the dish in front.
+    In the «⑥ Simulazione feed + parabola» sub-tab of Full-wave openEMS (Ivan, 2026-12-05; it was under Drawing)."""
     st.subheader("🧪 Script per simulatori full-wave (openEMS, CST)")
     if not _sim_export.supported(geo):
         st.info("Gli script per i simulatori coprono i feed a simmetria di rotazione (non le trombe rettangolari e diagonali).")
@@ -1711,7 +1719,7 @@ def _sim_export_section(geo, fname):
     cells = c[1].select_slider("Celle per λ", openems_sim.CELL_PRESETS, openems_sim.suggested_cells(S.f_ghz),
                                key=f"simx_cells_{S.f_ghz:g}", help=app_openems._cells_help(S.f_ghz))
     nff = c[2].select_slider("Frequenze del lobo", [1, 3, 5, 7], 3, key="simx_nff")
-    pl_cfg = app_openems._plate_option(S, S.f_ghz, key="simx_plate")      # openEMS only (the CST macro: feed alone)
+    pl_cfg = {}       # FeedLab LSC: coaxial output only, no λ/4 plate nor WR guide (Ivan, 2026-12-05)
     dish_pay = app_openems.dish_option(S, geo, S.dish, key="simx_dish")[0] if getattr(geo, "coax", None) is not None else {}
     _est = openems_sim.mesh_estimate(geo, openems_sim.DeepConfig(f_lo=S.f_ghz * (1 - bw / 100), f_hi=S.f_ghz * (1 + bw / 100),
                                                               cells_per_lambda=int(cells), plate=dict(pl_cfg),
@@ -1779,7 +1787,6 @@ with tabs[7], contextlib.suppress(_Skip):
     rep = {"feed": geo.kind, "f_ghz": S.f_ghz, "params_mm": geo.params,
            "dish": None if S.dish is None else S.dish.__dict__}
     c4.download_button("🧾 Parametri JSON", json.dumps(rep, indent=2, default=float), file_name=fname + ".json", mime="application/json")
-    _sim_export_section(geo, fname)
     if S.get("pdf"):
         import base64
         b64 = base64.b64encode(S["pdf"]).decode()
@@ -1791,7 +1798,9 @@ with tabs[8], contextlib.suppress(_Skip):
     _need()
     _g9 = current_geometry()
     _plate_rf_sync(_g9)
-    app_openems.render(S, _g9, polar_fig)
+    _base9 = f"{_g9.kind}_{S.f_ghz:g}GHz".replace(".", "p")      # same file name as the Drawing tab
+    _fname9 = _filenames.clean(S.get(f"fname_feed_{_base9}") or _base9, _base9)
+    app_openems.render(S, _g9, polar_fig, feed_dish=lambda: _sim_export_section(_g9, _fname9))
 
 
 # ---------------------------------------------------------------- 3 laboratory
