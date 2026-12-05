@@ -103,7 +103,7 @@ def dish_sources() -> list[str]:
 def render(st, header: bool = True) -> None:
     if header:
         st.header("ℹ️ Credits")
-    st.markdown(f"**FeedLab — Laboratorio di Progettazione di feed/illuminatori a microonde**  \n"
+    st.markdown(f"**FeedLab LSC — Laboratorio di Progettazione di feed/illuminatori a microonde**  \n"
                 f"Versione **{__version__}**")
     st.markdown(f"Software sviluppato da **{AUTHOR}**  \n"
                 f"✉️ [{EMAIL}](mailto:{EMAIL}) · GitHub: [{REPO.split('//')[1]}]({REPO})")

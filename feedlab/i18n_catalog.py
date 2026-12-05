@@ -1233,7 +1233,7 @@ ENTRIES = [
     ('per contenere lo scalino più profondo', 'to hold the deepest step'),
     ('facile al tornio fino a 47 GHz; da 76 GHz si usano Pickett-Potter o cavity feed', 'easy on the lathe up to 47 GHz; from 76 GHz Pickett-Potter or cavity feeds are used'),
     ('Chiudere questa finestra per continuare (✕ in alto a destra).', 'Close this window to continue (✕ at the top right).'),
-    ('FeedLab — Laboratorio di Progettazione di feed/illuminatori a microonde', 'FeedLab — Microwave Feed/Illuminator Design Lab'),
+    ('FeedLab LSC — Laboratorio di Progettazione di feed/illuminatori a microonde', 'FeedLab LSC — Microwave Feed/Illuminator Design Lab'),
     ('Laboratorio di Progettazione di feed/illuminatori a microonde', 'Microwave Feed/Illuminator Design Lab'),
     ('basato su W1GHZ Antenna Book, design guide OE2IGL e letteratura', 'based on the W1GHZ Antenna Book, OE2IGL design guides and the literature'),
     ('Lingua / Language', 'Language'),
