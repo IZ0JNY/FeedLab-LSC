@@ -155,7 +155,7 @@ Nella barra laterale: **ℹ️ Credits** (autore, versione, fonti), **📖 Manua
 - `docs/notes/`: appunti dettagliati per capitolo e articolo (W1GHZ, OE2IGL).
 
 ## Altri riferimenti usati
-rusk2ua/offset-microwave-dish-comparisons (formule e test incrociati), Abraxas3d/122GHz (W2IMU e Cassegrain stampati 3D a 122 GHz), david-deboer/hera-cst (formato dei pattern CST/HFSS), IRNAS/SatelliteDishHeadHolder (portaLNB Ø40), diablowu/dish-fd-feed, vantalane/dual_band_LHCP_helical_feed (script openEMS).
+rusk2ua/offset-microwave-dish-comparisons (formule e test incrociati), david-deboer/hera-cst (formato dei pattern CST/HFSS), IRNAS/SatelliteDishHeadHolder (portaLNB Ø40), diablowu/dish-fd-feed, vantalane/dual_band_LHCP_helical_feed (script openEMS).
 
 ## Autore
 Software sviluppato da **Ivan De Cesaris, IZ0JNY**, ivan@iz0jny.it. Nel programma, la scheda **ℹ️ Credits** riporta la versione e tutte le fonti.
@@ -175,9 +175,17 @@ Prove, misure, segnalazioni e codice sono benvenuti: le regole sono in [CONTRIBU
 - Design guide di Gerald OE2IGL (wettersat.bplaced.net), incluso il *High performance axial corrugated feed* v1.4 (foglio di calcolo e presentazione, Dorsten 2026) → tipo di feed `axial_corrugated`.
 - C. A. Balanis, *Antenna Theory: Analysis and Design*, Wiley (4ª ed. 2016): formule chiuse di horn e riflettori usate come verifica (`feedlab.balanis`).
 - Flann Microwave, *Waveguide and Flange Data*; MIL-DTL-3922/67C: foratura delle flange standard (`feedlab.flanges`).
-- Ivan IZ0JNY, feed W2IMU a 24 GHz (https://www.iz0jny.it/24ghz-feedhorn-w2imu/): schema di accoppiamento piastra WR-42 / feed, riprodotto in `tests/test_flanges.py`.
 - Jeff WA6KBL, *Easy to Manufacture and Extremely High Performance Dual Mode Feedhorns with Direct Waveguide Input For the 10GHz and 24GHz Bands*, DUBUS: criterio TM11 ≈ 15% per il Pickett-Potter (controllo in Simulazione e nei consigli del Laboratorio), avvertenza sulle quote Skobelev.
-- Sergei RW3BP, *EME antenna and Jupiter noise on 77 GHz* (EME 2014); Luis CT1DMK, *EME and Radio Astronomy*; Luis CT1DMK e Willi LX1DB, *Circular Polarized antenna feed* (5.7/10 GHz): verifiche in `tests/test_eme_refs.py`.
-- Paul W1GHZ, AD6FP e AA6IW (feed dual-band 10/24 GHz); Paul W1GHZ e OK1DFC (septum); S57UUU (polarizzatore 10 GHz); DL4MUP (septum); G0IVA (feed 47 GHz); la rivista **DUBUS** (articoli di Jeff WA6KBL e della comunità EME).
+- Luis CT1DMK, *EME and Radio Astronomy*; Luis CT1DMK e Willi LX1DB, *Circular Polarized antenna feed* (5.7/10 GHz): verifiche in `tests/test_eme_refs.py`.
+- Paul W1GHZ e OK1DFC (septum); S57UUU (polarizzatore 10 GHz); DL4MUP (septum); la rivista **DUBUS** (articoli di Jeff WA6KBL e della comunità EME).
+- Per 23, 13, 9 e 6 cm (feed septum, VE4MA e Chaparral con uscita coassiale, EME a 1296 MHz):
+  - Zdeněk Samek OK1DFC, *Feed-horn with circular polarization for parabolic dish* e *Dimensions of Flare for Septum polarization feed-horn* (2003): [ok1dfc.com](http://www.ok1dfc.com/EME/Technic/septum/pppresnt.pdf).
+  - Rastislav Galuščák OM6AA e Pavel Hazdra, *Prime-focus circular waveguide feed with septum polarization transformer* (23 e 13 cm, 2006): [ok2kkw.com](https://www.ok2kkw.com/prime_fv_om6aa.pdf).
+  - Paul W1GHZ, *Septum Polarizers and Feeds* (MUD 2003, [pdf](http://www.w1ghz.org/antbook/conf/SEPTUM.pdf)); *Enhancing the OK1DFC Square Septum Feed With a Choke Ring or Chaparral-style Horn* (MUD 2007, [pdf](http://www.w1ghz.org/antbook/conf/Enhanced_Septum_Feed_MUD07.pdf)); *High-Efficiency Feedhorns for Prime-focus Dishes: VE4MA and Chaparral feeds with Septum Polarizers* (2006, misure di Tommy WD5AGO); *Analysis of the G3LTF Dual Band Feed for 23 cm and 13 cm* (2004, [pdf](http://www.w1ghz.org/antbook/conf/G3LTF_DualBand_Feed.pdf)); *Antennas for 5760 MHz*, QEX gennaio 1995 (come N1BWT, [pdf](https://www.qsl.net/w1ghz/QEX/High-Performance_Antennas_for_5760_MHz.pdf)).
+  - Barry VE4MA, *VE4MA 5760 MHz Linear Polarization Feedhorn*, Microwave Update '95 (ARRL).
+  - R. Wohlleben, H. Mattes, O. Lochner, *Simple, small, primary feed for large opening angles and high aperture efficiency*, Electronics Letters 1972 (Chaparral); R. H. Turrin W2IMU, *Dual mode small-aperture antennas*, IEEE Trans. AP 1967.
+  - Bob Atkins KA1GT, *EME dish feed optimization – what f/d?* (2014, [bobatkins.com](https://bobatkins.com/radio/EME_dish_illumination.html)) e *1296MHz Septum Feed with Flare and Choke* (2020).
+  - Miroslav Kasal OK2AQ, *Extended 23 cm Septum feed for f/d = 0,8* ([pdf](https://www.radio.feec.vutbr.cz/esl/files/EME/Doc/OK2AQ_23cm.pdf)).
+  - Bill KB2SA, *High performance 1.9m station for 23cm EME* (EME 2024, Trenton, [pdf](https://ok2kkw.com/eme/Trenton/papers/KB2SA-High_performance_1.9m_station_for_23cm_EME.pdf)).
 - Bill Siino KB2SA: metodo feed + parabola nello stesso modello full-wave e G/T in funzione dell'elevazione; codice Matlab ANTC di Martin Macaš e Rastislav Galuščák (2009), riscritto in Python in `feedlab.noise` (tabella di temperatura di brillanza) e `feedlab.dish_fullwave`.
 - Il codice qui è una reimplementazione indipendente: non contiene codice né file di dati originali. I pattern `.dat` di W1GHZ si scaricano a parte (`feedpatt.zip`) e si leggono con `patterns.load_w1ghz_dat`.
