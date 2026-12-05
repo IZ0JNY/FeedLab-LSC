@@ -21,9 +21,11 @@ e^{jωt}, quindi RHCP = (Eθ + jEφ)/√2.
 | OK1DFC, sonda del foglio (43 / 44 mm) | – | −15,8 dB | 18,4 dB | 2,4 dB | S11 −18,7 dB |
 | **OK1DFC, sonda ottimizzata (41,8 / 42,5 mm)** | 40 | **−21,4 dB** | 18,5 dB | 2,4 dB | S11 −26,6 dB, iso 22,8 dB, AR 1,3 dB |
 | OM6AA, partenza | – | −9,8 dB | 15,9 dB | 1,7 dB | S11 −14,8 dB |
-| **OM6AA, gradini e sonda ottimizzati** | 123 | **−11,8 dB** | **17,4 dB** | **1,45 dB** | S11 −21,4 dB, iso 20,2 dB, AR 1,3 dB |
+| OM6AA, gradini e sonda ottimizzati | 123 | −11,8 dB | 17,4 dB | 1,45 dB | S11 −21,4 dB, iso 20,2 dB, AR 1,3 dB |
+| **OM6AA, poi la sola sonda (0,236 λ dal fondo, lunga 0,210 λ)** | 32 | **−18,4 dB** | **17,0 dB** | **1,6 dB** | S11 −24,1 dB, iso 20,0 dB, AR 1,6 dB |
 
-File: `results/septum_ok1dfc_probe_best.json`, `results/septum_om6aa_best.json` (+ `_history.json`).
+File: `results/septum_ok1dfc_probe_best.json`, `results/septum_om6aa_best.json`, `results/septum_om6aa_probe_best.json`
+(+ `_history.json`).
 Misure in FeedLab: `feedlab/septum.py` (`OK1DFC_PROBE`, `OM6AA_STEPS`, `OM6AA_PROBE`).
 
 ## Verifica a 100 celle/λ, 1296 MHz, porta 1
@@ -41,4 +43,18 @@ File: `results/septum_verify_ok1dfc_1296_100cpl_p1.json`, `results/septum_verify
 ## Feed + parabola 1,9 m (per Bill KB2SA)
 
 OK1DFC al primo fuoco di una parabola piena da 1,9 m, f/D 0,35, 4 supporti metallici da 20 mm; 100 celle/λ nel
-feed, 16 in aria. Porta 1 e porta 2 in due run separati: `results/septum_dish_ok1dfc_*`.
+feed, 16 in aria (29 milioni di celle, 1 h 20 min per porta). Porta 1 → RHCP, porta 2 → LHCP (la parabola inverte il
+senso del feed).
+
+| | Valore |
+|---|---|
+| Guadagno | 25,7 dBi (co-polare CP 25,6 dBi), efficienza d'apertura 55 % |
+| S11 | −22,3 dB (−20,8 dB nel ±4 %) |
+| Isolamento | 15,6 dB con la parabola (29,5 dB feed da solo) |
+| AR in asse | 2,4 dB, XPD 17,3 dB |
+| HPBW / primo lobo | 8,4° / −22,7 dB (E), 8,2° / −23,0 dB (H) |
+| G/T (NF 0,3 dB, cielo ANTC) | 7,4 dB/K allo zenit, 7,2 a 30°, 6,1 a 10° (T antenna 38, 42, 61 K) |
+
+Rispetto al feed KB2SA a choke profondo (`examples/kb2sa_1900`): stesso guadagno, ma circa 27 K in più allo zenit
+per lo spillover oltre il bordo. File per Bill: `examples/septum_ok1dfc_1900/` (macro CST, campo lontano per ANTC,
+S11/S21, G/T); risultati grezzi `results/septum_dish_ok1dfc_D1900_fD0.35_p1.json` e `_p2.json`.
