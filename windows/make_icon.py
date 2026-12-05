@@ -1,4 +1,4 @@
-"""Draw FeedLab's icon (a dish with its feed) and EMELab's (the same dish looking at the Moon) and write
+"""Draw FeedLab LSC's icon (a dish with its feed and an «LSC» badge) and EMELab's (the same dish looking at the Moon) and write
 windows/feedlab.ico and windows/emelab.ico (PNG-compressed ICO).  python windows/make_icon.py [feedlab|emelab]"""
 import io
 import struct
@@ -11,7 +11,7 @@ import numpy as np  # noqa: E402
 from matplotlib.patches import FancyBboxPatch, Polygon  # noqa: E402
 
 
-def draw(size: int, moon: bool = False) -> bytes:
+def draw(size: int, moon: bool = False, lsc: bool = False) -> bytes:
     fig = plt.figure(figsize=(1, 1), dpi=size)
     ax = fig.add_axes([0, 0, 1, 1])
     ax.set_xlim(0, 1); ax.set_ylim(0, 1); ax.axis("off")
@@ -37,6 +37,16 @@ def draw(size: int, moon: bool = False) -> bytes:
                          fc="#f2a900", ec="none"))
     ax.add_patch(Polygon([[xf + 0.10, 0.47], [xf + 0.10, 0.53], [xf + 0.17, 0.53], [xf + 0.17, 0.47]], closed=True,
                          fc="#f2a900", ec="none"))
+    if lsc:                                     # FeedLab LSC: «LSC» badge, so it is not mistaken for FeedLab (Ivan)
+        if size >= 32:
+            # sizes in points on a 1-inch figure (72 pt = whole icon), so the badge scales with the icon
+            ax.add_patch(FancyBboxPatch((0.14, 0.06), 0.80, 0.34, boxstyle="round,pad=0,rounding_size=0.08",
+                                        fc="#f2a900", ec="#12324f", lw=1.2, zorder=5))
+            ax.text(0.54, 0.225, "LSC", ha="center", va="center", color="#12324f", fontsize=20,
+                    fontweight="bold", family="DejaVu Sans", zorder=6)
+        else:                                   # too small for letters: an orange band at the bottom
+            ax.add_patch(FancyBboxPatch((0.04, 0.04), 0.92, 0.22, boxstyle="round,pad=0,rounding_size=0.08",
+                                        fc="#f2a900", ec="none", zorder=5))
     buf = io.BytesIO()
     fig.savefig(buf, format="png", dpi=size, transparent=True)
     plt.close(fig)
@@ -45,7 +55,7 @@ def draw(size: int, moon: bool = False) -> bytes:
 
 def main(which: str = "feedlab"):
     sizes = [16, 24, 32, 48, 64, 128, 256]
-    pngs = [draw(s, moon=which == "emelab") for s in sizes]
+    pngs = [draw(s, moon=which == "emelab", lsc=which == "feedlab") for s in sizes]
     head = struct.pack("<HHH", 0, 1, len(sizes))
     off = 6 + 16 * len(sizes)
     entries, data = b"", b""

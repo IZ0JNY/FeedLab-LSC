@@ -23,11 +23,11 @@ Le basi di conoscenza sono:
 | `noise` | T_sky (con correzione di Planck), T_rx, T_spillover, T_antenna integrata sul pattern, G/T, sun noise atteso |
 
 
-## 💙 Sostieni FeedLab
+## 💙 Sostieni FeedLab LSC
 
-FeedLab è il frutto di centinaia di ore di progettazione e sviluppo. Se lo usi e lo apprezzi, considera una piccola donazione per il suo continuo sviluppo. FeedLab te ne sarà grato! Nella finestra **ℹ️ Credits** del programma scegli il livello, ognuno con un piccolo feed colorato nel suo metallo (Alluminio 5 €, Ottone 10 €, Rame 20 €, Argento 50 €, Oro 100 €, Platino offerta libera), e premi **Dona con PayPal**; gli stessi livelli sono anche in fondo alla [pagina di download](https://github.com/IZ0JNY/FeedLab/releases/latest).
+FeedLab è il frutto di centinaia di ore di progettazione e sviluppo. Se lo usi e lo apprezzi, considera una piccola donazione per il suo continuo sviluppo. FeedLab LSC te ne sarà grato! Nella finestra **ℹ️ Credits** del programma scegli il livello, ognuno con un piccolo feed colorato nel suo metallo (Alluminio 5 €, Ottone 10 €, Rame 20 €, Argento 50 €, Oro 100 €, Platino offerta libera), e premi **Dona con PayPal**; gli stessi livelli sono anche in fondo alla [pagina di download](https://github.com/IZ0JNY/FeedLab/releases/latest).
 
-*FeedLab is the result of hundreds of hours of design and development. If you use it and find it useful, please consider a small donation towards its continued development. FeedLab will be grateful! In the program's **ℹ️ Credits** window choose the level, each with a little feed coloured in its metal (Aluminium €5, Brass €10, Copper €20, Silver €50, Gold €100, Platinum any amount), and press **Donate with PayPal**; the same levels are also at the bottom of the [download page](https://github.com/IZ0JNY/FeedLab/releases/latest).*
+*FeedLab is the result of hundreds of hours of design and development. If you use it and find it useful, please consider a small donation towards its continued development. FeedLab LSC will be grateful! In the program's **ℹ️ Credits** window choose the level, each with a little feed coloured in its metal (Aluminium €5, Brass €10, Copper €20, Silver €50, Gold €100, Platinum any amount), and press **Donate with PayPal**; the same levels are also at the bottom of the [download page](https://github.com/IZ0JNY/FeedLab/releases/latest).*
 
 ## FeedLab per Windows
 

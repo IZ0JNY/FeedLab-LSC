@@ -109,7 +109,7 @@ def render(st, header: bool = True) -> None:
                 f"✉️ [{EMAIL}](mailto:{EMAIL}) · GitHub: [{REPO.split('//')[1]}]({REPO})")
     from . import donate, i18n
     _lang = i18n.get_lang()
-    if donate.account():   # «Sostieni FeedLab» box: choose the level below, then the big PayPal button above
+    if donate.account():   # «Sostieni FeedLab LSC» box: choose the level below, then the big PayPal button above
         _key = "donate_box_tab" if header else "donate_box_dlg"
         st.markdown(donate.BOX_CSS.format(key=_key), unsafe_allow_html=True)
         _en = _lang == "en"
