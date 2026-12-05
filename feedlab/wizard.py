@@ -29,10 +29,14 @@ class Dish:
     note: str = ""
     # FeedLab LSC: the surface of the dish (solid or wire mesh), its accuracy and an optional central obstruction
     surface: str = "solid"    # "solid" | "mesh"
-    mesh_mm: float | None = None   # mesh opening (side of the square hole)
-    wire_mm: float | None = None   # wire diameter
+    mesh_mm: float | None = None   # pitch of the square grid (centre to centre) used by Otoshi's formula
+    wire_mm: float | None = None   # wire diameter of that grid
     rms_mm: float | None = None    # surface accuracy (Ruze)
     block_mm: float | None = None  # central obstruction (feed, support): None = the feed's own size
+    # kind of mesh and the dimensions the user typed (A, B, d as in the 3D sketch); mesh_mm/wire_mm are the
+    # equivalent square grid of reflector.mesh_equivalent (the same values for a square mesh)
+    mesh_kind: str = "square"
+    mesh_dims: dict | None = None
 
     @property
     def opening_deg(self) -> float:
