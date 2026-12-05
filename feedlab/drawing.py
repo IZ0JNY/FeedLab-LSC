@@ -327,6 +327,17 @@ def drawing_pdf(geo, path: str | Path, material: str = "Ottone CuZn39Pb3 / Al 60
     return path
 
 
+def _fix_lines(T, con, h):
+    """The 4 fixing holes as drilled (threaded or through with nut), the other way as an alternative."""
+    tap = T("4 fori di fissaggio: interasse {s:.2f} mm, {sc} (preforo Ø {td:.2f} mm, poi maschio)").format(
+        s=con.spacing, sc=con.screw, td=con.tap_drill)
+    nut = T("4 fori passanti: interasse {s:.2f} mm, Ø {d:.1f} mm, vite {sc} con dado all'interno").format(
+        s=con.spacing, d=h.get("clear_diam", con.fix_hole), sc=con.screw)
+    alt_nut = T("oppure passanti Ø {d:.1f} mm con dado all'interno").format(d=h.get("clear_diam", con.fix_hole))
+    alt_tap = T("oppure filettati {sc}: preforo Ø {td:.2f} mm").format(sc=con.screw, td=con.tap_drill)
+    return [tap, alt_nut] if h.get("fix_mode", "tap") == "tap" else [nut, alt_tap]
+
+
 def _probe_flange_makers(lau) -> str:
     from .probe import flange_of
     return flange_of(lau.connector, lau.flange, lau.custom).makers
@@ -362,7 +373,8 @@ def _coax_sheet(geo, title, material, sheet):
                                    lw=0.6, ls="--", color="0.45"))
             ax.add_patch(Circle((0, h["z"]), h["centre_diam"] / 2, fill=False, lw=1.0, color="tab:red"))
             for u, v in h["fix"]:
-                ax.add_patch(Circle((u, h["z"] + v), h["tap_drill"] / 2, fill=False, lw=0.8, color="tab:blue"))
+                ax.add_patch(Circle((u, h["z"] + v), h.get("drill", h["tap_drill"]) / 2, fill=False, lw=0.8,
+                                    color="tab:blue"))
         else:
             ax.plot([R, R + 0.6 * con.flange], [h["z"], h["z"]], color="tab:red", lw=1.0)
             ax.plot([R, R], [h["z"] - con.flange / 2, h["z"] + con.flange / 2], color="0.45", lw=3, alpha=0.5)
@@ -378,9 +390,7 @@ def _coax_sheet(geo, title, material, sheet):
             n=k, z=h["z"], a=h["angle_deg"]))
     lines += ["",
               T("Foro centrale: Ø {d:.1f} mm (passa il PTFE)").format(d=con.ptfe_diam),
-              T("4 fori di fissaggio: interasse {s:.2f} mm, {sc} (preforo Ø {td:.2f} mm, poi maschio)").format(
-                  s=con.spacing, sc=con.screw, td=con.tap_drill),
-              T("oppure passanti Ø {d:.1f} mm con dado all'interno").format(d=con.fix_hole),
+              *(_fix_lines(T, con, holes[0]) if holes else []),
               T("Flangia del connettore: {f:.1f} × {f:.1f} mm").format(f=con.flange),
               T("Variante di flangia: {m}").format(m=T(_probe_flange_makers(lau))), "",
               T("Sonda: lunghezza {l:.1f} mm dalla parete interna, Ø {d:.1f} mm (da rifinire per il minimo S11)").format(

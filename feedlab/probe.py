@@ -33,8 +33,8 @@ class Connector:
     ptfe_diam: float           # dielectric Ø = centre hole in the wall (the wall becomes the outer conductor)
     flange: float              # flange side (square)
     spacing: float             # fixing holes, centre to centre (along a side)
-    fix_hole: float            # fixing hole Ø in the wall (clearance) ...
-    tap_drill: float           # ... or tap drill Ø to thread the wall
+    fix_hole: float            # fixing holes Ø of the connector flange (datasheet); the screw must pass them
+    tap_drill: float           # tap drill Ø to thread the wall (else clearance hole of the screw + nut)
     screw: str
     f_max_ghz: float
     rod_diam: float            # suggested probe rod Ø (thicker = more bandwidth)
@@ -55,7 +55,7 @@ CONNECTORS = {
                    sources=("https://www.telegaertner.com/fileadmin/pdms_files/J01021A0202KP.pdf",
                             "https://telegaertner.com/fileadmin/pdms_files/J01021C0103KP.pdf",
                             "https://www.amphenolrf.com/172117-30.html")),
-    "SMA": Connector("SMA", 1.27, 4.1, 12.7, 8.64, 2.7, 2.05, "M2.5", 18.0, 1.3,
+    "SMA": Connector("SMA", 1.27, 4.1, 12.7, 8.64, 2.6, 1.6, "M2", 18.0, 1.3,
                      parts=(("Bulgin", "RFSMAA4JCCDGFI", "PTFE prolungato Ø 3,9 × 15 mm, pin 0,64 mm"),
                             ("Pasternack", "PE4111", "flangia 12,7 mm, fori 8,64 mm, a saldare"),
                             ("Fairview Microwave", "FMCN1685", "flangia 12,7 mm, fori 8,64 mm, coppa a saldare")),
@@ -70,8 +70,8 @@ class Flange:
     """Square 4-hole flange of a panel connector: the variants differ between makers (Ivan: check the datasheet)."""
     flange: float              # side of the square
     spacing: float             # fixing holes, centre to centre (along a side)
-    fix_hole: float            # clearance hole Ø
-    tap_drill: float           # tap drill Ø to thread the wall instead
+    fix_hole: float            # holes Ø of the flange (the screw passes them)
+    tap_drill: float           # tap drill Ø to thread the wall
     screw: str
     makers: str = ""           # who makes it (examples)
     source: str = ""
@@ -86,7 +86,7 @@ FLANGES = {
                          "https://www.telegaertner.com/fileadmin/pdms_files/J01021A0202KP.pdf"),
           "17.5": Flange(17.5, 12.7, 3.2, 2.5, "M3", "Coax-Connectors 25-371-2-B3, G-Wave N-KFD0901",
                          "https://coax-connectors.com/wp-content/uploads/2021/08/25-371-2-B3-REV-A00-1.pdf")},
-    "SMA": {"12.7": Flange(12.7, 8.64, 2.7, 2.05, "M2.5", "Pasternack PE4111, Fairview FMCN1685, Bulgin RFSMAA4JCC…",
+    "SMA": {"12.7": Flange(12.7, 8.64, 2.6, 1.6, "M2", "Pasternack PE4111, Fairview FMCN1685, Bulgin RFSMAA4JCC…",
                            "https://pasternack.com/images/ProductPDF/PE4111.pdf")},
 }
 CUSTOM = "custom"                          # flange measured by the user on his connector / datasheet
@@ -107,6 +107,41 @@ def flange_of(connector: str, variant: str | None = None, custom: dict | None = 
                          **c}, makers="misure dell'utente")
     v = FLANGES[connector]
     return v.get(variant or "", next(iter(v.values())))
+
+
+SCREW_D = {"M2": 2.0, "M2.5": 2.5, "M3": 3.0, "M4": 4.0, "4-40 UNC": 2.845, "2-56 UNC": 2.184}
+SCREW_PITCH = {"M2": 0.4, "M2.5": 0.45, "M3": 0.5, "M4": 0.7, "4-40 UNC": 25.4 / 40, "2-56 UNC": 25.4 / 56}
+FIX_MODES = ("tap", "nut")                 # threaded holes in the wall, or through holes with screw and nut
+
+
+def clear_hole(screw: str, fl_hole: float | None = None) -> float:
+    """Through hole in the guide wall for the screw (+ nut inside): ISO 273 medium; never smaller than needed."""
+    return SCREW_DRILLS.get(screw, (3.4, 2.5))[0]
+
+
+def screw_for(fl_hole: float) -> str:
+    """The biggest screw that passes the flange holes with at least 0.15 mm of play (metric first)."""
+    best = "M2"
+    for name in ("M2", "M2.5", "M3", "M4"):
+        if fl_hole >= SCREW_D[name] + 0.15:
+            best = name
+    return best
+
+
+def screw_check(fl: Flange, wall: float | None = None) -> list[str]:
+    """The screw must pass the flange holes; the tap drill must be the one of that screw; enough threads in the
+    wall for a tapped hole (else through holes with nuts)."""
+    out = []
+    d = SCREW_D.get(fl.screw)
+    if d and fl.fix_hole < d + 0.1:
+        out.append(f"la vite {fl.screw} non passa nei fori Ø {fl.fix_hole:g} mm della flangia: usa {screw_for(fl.fix_hole)}")
+    std = SCREW_DRILLS.get(fl.screw)
+    if std and abs(fl.tap_drill - std[1]) > 0.2:
+        out.append(f"preforo Ø {fl.tap_drill:g} mm non adatto alla vite {fl.screw} (serve Ø {std[1]:g} mm)")
+    if wall and SCREW_PITCH.get(fl.screw) and wall / SCREW_PITCH[fl.screw] < 3:
+        out.append(f"parete da {wall:g} mm: solo {wall / SCREW_PITCH[fl.screw]:.1f} filetti della {fl.screw}, "
+                   "meglio fori passanti con dado")
+    return out
 
 
 def flange_check(fl: Flange, ptfe_diam: float) -> list[str]:
@@ -145,6 +180,7 @@ class Launcher:
     warnings: list = field(default_factory=list)
     flange: str = ""                      # flange variant (FLANGES key or CUSTOM), "" = the default one
     custom: dict = field(default_factory=dict)
+    fix: str = "tap"                      # fixing holes: "tap" (threaded in the wall) or "nut" (through + nut)
 
     @property
     def con(self) -> Connector:
@@ -174,7 +210,7 @@ def guide_wavelength(f_ghz: float, diam: float) -> float:
 
 def design(f_ghz: float, guide_diam: float, connector: str | None = None, ports: int = 1,
            wall: float = 1.5, probe_len: float | None = None, probe_diam: float | None = None,
-           flange: str | None = None, custom: dict | None = None) -> Launcher:
+           flange: str | None = None, custom: dict | None = None, fix: str = "tap") -> Launcher:
     connector = connector or default_connector(f_ghz)
     if connector not in CONNECTORS:
         raise ValueError(f"unknown connector {connector}")
@@ -201,11 +237,13 @@ def design(f_ghz: float, guide_diam: float, connector: str | None = None, ports:
     fl = flange_of(connector, flange, custom)
     ptfe = float((custom or {}).get("ptfe_diam") or con.ptfe_diam) if flange == CUSTOM else con.ptfe_diam
     warns += flange_check(fl, ptfe)
+    fix = fix if fix in FIX_MODES else "tap"
+    warns += [w for w in screw_check(fl, wall) if fix == "tap" or "filetti" not in w]
     if flange == CUSTOM and (custom or {}).get("pin_diam") and float(custom["pin_diam"]) >= ptfe:
         warns.append("pin più grosso del foro centrale: controlla le quote del connettore")
     return Launcher(f_ghz, guide_diam, connector, ports, lam, lg, zs, pl,
                     probe_diam if probe_diam is not None else rod, zs[-1] + lg / 2, wall, warns,
-                    flange or "", dict(custom or {}) if flange == CUSTOM else {})
+                    flange or "", dict(custom or {}) if flange == CUSTOM else {}, fix)
 
 
 def guide_diam_of(geo) -> float:
@@ -246,8 +284,10 @@ def holes(launcher: Launcher, z0: float = 0.0) -> list[dict]:
     h = con.spacing / 2
     out = []
     for k, z in enumerate(launcher.probe_z):
+        clear = clear_hole(con.screw)
         out.append({"z": z0 + z, "angle_deg": 90.0 * k, "centre_diam": con.ptfe_diam, "fix_diam": con.fix_hole,
-                    "tap_drill": con.tap_drill, "screw": con.screw,
+                    "tap_drill": con.tap_drill, "clear_diam": clear, "screw": con.screw, "fix_mode": launcher.fix,
+                    "drill": con.tap_drill if launcher.fix == "tap" else clear,
                     "fix": [(-h, -h), (h, -h), (h, h), (-h, h)]})
     return out
 

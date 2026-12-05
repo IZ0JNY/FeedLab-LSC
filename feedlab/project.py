@@ -22,7 +22,7 @@ AUTO_FILE = "feedlab_project.json"         # the open design, kept up to date fo
 INPUT_KEYS = ["f_ghz", "feed_kind", "material", "wall", "base_t", "base_shape", "wr_wg", "mount_cfg", "mount_ui",
               "plate_rf", "fd_design", "ill_mode", "ill_taper", "ill_goal", "outer_mode", "outer_fillet", "lab_scenario",
               "measurements", "coax_con", "coax_ports", "coax_flange",
-              "coax_custom", "rx_chain"]
+              "coax_custom", "coax_fix", "rx_chain"]
 
 
 def _clean(o):

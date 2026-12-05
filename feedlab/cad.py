@@ -79,7 +79,8 @@ def solid(geo) -> "object":
 
 def coax_holes(geo, body):
     """FeedLab LSC: connector holes in the input guide wall, drilled radially (along the probe): the centre hole
-    for the PTFE and the 4 fixing holes of the square flange (tap drill: the screws thread into the wall)."""
+    for the PTFE and the 4 fixing holes of the square flange: tap drill when the screws thread into the wall,
+    clearance hole of the screw when they go through with a nut inside."""
     holes = getattr(geo, "coax_holes", None) or []
     if not holes:
         return body
@@ -89,7 +90,7 @@ def coax_holes(geo, body):
     for h in holes:
         cut = cq.Workplane("YZ").center(0.0, h["z"]).circle(h["centre_diam"] / 2).extrude(reach)
         for u, v in h["fix"]:
-            cut = cut.union(cq.Workplane("YZ").center(u, h["z"] + v).circle(h["tap_drill"] / 2).extrude(reach))
+            cut = cut.union(cq.Workplane("YZ").center(u, h["z"] + v).circle(h.get("drill", h["tap_drill"]) / 2).extrude(reach))
         body = body.cut(cut.rotate((0, 0, 0), (0, 0, 1), h["angle_deg"]))
     return body
 

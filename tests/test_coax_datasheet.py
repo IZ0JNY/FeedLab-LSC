@@ -105,3 +105,37 @@ def test_sketch_and_3d(con):
         assert ("Dadi (all'interno della guida)" in names) == nuts
         rod = next(t for t in fig.data if t.name.startswith("Sonda"))
         assert min(rod.x) == pytest.approx(g.coax.guide_diam / 2 - g.coax.probe_len + ex, abs=0.01)
+
+
+@pytest.mark.parametrize("con,variant", [("N", "25.4"), ("N", "17.5"), ("SMA", "12.7")])
+def test_listed_flanges_have_the_right_screw(con, variant):
+    """Ivan 5/12/2026 «fai i fori con le viti giuste?»: the screw passes the flange holes and the tap drill is the
+    one of that screw, for every connector listed."""
+    fl = probe.FLANGES[con][variant]
+    assert probe.screw_check(fl) == []
+    assert fl.tap_drill == probe.SCREW_DRILLS[fl.screw][1]
+
+
+def test_wrong_screw_and_drill_are_flagged():
+    w = probe.screw_check(probe.Flange(12.7, 8.64, 2.59, 1.2, "M2.5"), wall=1.0)
+    assert any("non passa" in x and "usa M2" in x for x in w)
+    assert any("preforo" in x for x in w) and any("filetti" in x for x in w)
+
+
+@pytest.mark.parametrize("fix", ["tap", "nut"])
+def test_fixing_holes_threaded_or_through(fix):
+    """Threaded: tap drill of the screw; through: clearance hole of the screw. Same Ø in the holes used by the
+    STEP/STL (cad.coax_holes) and the PDF drawing."""
+    lau = probe.design(2.32, 98.0, "N", fix=fix)
+    h = probe.holes(lau)[0]
+    assert h["fix_mode"] == fix and h["screw"] == "M3"
+    assert h["drill"] == (2.5 if fix == "tap" else 3.4)
+    geometry.COAX.update(connector="N", ports=1, flange=None, custom=None, fix=fix)
+    try:
+        g = geometry.build("w2imu", 2.32, fD=0.4)
+    finally:
+        geometry.COAX.update(connector="auto", ports=1, fix="tap")
+    assert g.coax_holes[0]["drill"] == h["drill"]
+    from feedlab import drawing
+    lines = drawing._fix_lines(lambda s: s, g.coax.con, g.coax_holes[0])
+    assert ("preforo Ø 2.50" in lines[0]) == (fix == "tap") and ("Ø 3.4 mm, vite M3" in lines[0]) == (fix == "nut")

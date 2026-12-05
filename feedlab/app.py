@@ -945,7 +945,7 @@ with st.sidebar:
     if all(S.get(f"rxc_{k}") is not None for k in ("struts_n", "strut_w_mm", "strut_mat", "iso_db")):
         S["rx_chain"] = {k: S[f"rxc_{k}"] for k in ("struts_n", "strut_w_mm", "strut_mat", "iso_db")}
     geometry.COAX.update(connector=S.get("coax_con") or "auto", ports=int(S.get("coax_ports") or 1),
-                         flange=S.get("coax_flange"), custom=S.get("coax_custom"))
+                         flange=S.get("coax_flange"), custom=S.get("coax_custom"), fix=S.get("coax_fix") or "tap")
     # base of the feed: round disc or square like the waveguide flange (WR-90, WR-75, WR-42… have square flanges)
     from feedlab import flanges as _fl
     from feedlab.waveguide import suggest_rect_wg as _sug
@@ -1079,7 +1079,7 @@ def _project_snapshot():
     """Plain copy of what the project file needs (the build runs in a background thread)."""
     keys = ["f_ghz", "dish", "feed_kind", "material", "overrides", "wall", "base_t", "base_shape", "wr_wg", "mount_cfg",
             "mount_ui", "plate_rf", "fd_design", "ill_mode", "ill_taper", "ill_goal", "outer_mode", "outer_fillet",
-            "lab_scenario", "measurements", "coax_con", "coax_ports", "coax_flange", "coax_custom", "rx_chain"]
+            "lab_scenario", "measurements", "coax_con", "coax_ports", "coax_flange", "coax_custom", "coax_fix", "rx_chain"]
     return {k: S.get(k) for k in keys}
 
 
@@ -2459,7 +2459,7 @@ def _coax_custom_section(lau):
     q = st.columns(4)
     q[0].number_input("A · Lato flangia (mm)", *_CU_LIMITS["flange"], step=0.1, key="coax_cu_flange")
     q[1].number_input("B · Interasse fori (mm)", *_CU_LIMITS["spacing"], step=0.01, key="coax_cu_spacing")
-    q[2].number_input("C · Ø fori passanti (mm)", *_CU_LIMITS["fix_hole"], step=0.1, key="coax_cu_fix_hole")
+    q[2].number_input("C · Ø fori della flangia (mm)", *_CU_LIMITS["fix_hole"], step=0.05, key="coax_cu_fix_hole")
     q[3].number_input("D · Ø foro centrale (PTFE) (mm)", *_CU_LIMITS["ptfe_diam"], step=0.1, key="coax_cu_ptfe_diam")
     q = st.columns(4)
     q[0].number_input("E · Ø pin (mm)", *_CU_LIMITS["pin_diam"], step=0.01, key="coax_cu_pin_diam")
@@ -2475,9 +2475,8 @@ def _coax_3d_section(geo, lau):
     """The connector(s) mounted on the input guide in 3D, with the dimensions of the tab (Ivan, 5/12/2026)."""
     from feedlab import coax3d as _c3
     st.subheader("Il connettore montato sul feed (3D)")
-    k1, k2, _k3 = st.columns([1, 1, 3])
-    ex = k1.toggle("Vista esplosa", key="coax_3d_ex", help="connettore e viti fuori dal tubo, lungo il loro asse")
-    nuts = k2.toggle("Fori passanti con dado", key="coax_3d_nut", help="spento: fori filettati nella parete")
+    ex = st.toggle("Vista esplosa", key="coax_3d_ex", help="connettore e viti fuori dal tubo, lungo il loro asse")
+    nuts = lau.fix == "nut"                               # as chosen for the holes (3D, STEP/STL, PDF)
     try:
         fig = _c3.figure(lau, geo.coax_holes, 0.0, None, lau.con.flange * 1.2 if ex else 0.0, nuts, i18n.tr)
         st.plotly_chart(fig, width="stretch", key="coax_3d_fig")
@@ -2547,11 +2546,21 @@ with tabs[6], contextlib.suppress(_Skip):
                        "per il minimo S11 (misura o openEMS); una sonda più grossa dà più banda.")
         with c2:
             st.subheader(_T("Fori per il connettore {c}", c=con.name))
+            st.radio("Fori di fissaggio sul feed", list(_probe.FIX_MODES), key="coax_fix", horizontal=True,
+                     format_func=lambda m: {"tap": i18n.tr("filettati nella parete"),
+                                            "nut": i18n.tr("passanti con vite e dado")}[m],
+                     help="filettati: preforo e maschio della vite del connettore; passanti: foro di passaggio della "
+                          "vite e dado all'interno (meglio con lamiera sottile). Vale per il modello 3D, lo STEP/STL "
+                          "e il disegno PDF")
+            _clear = _probe.clear_hole(con.screw)
+            _tap = ("Fori di fissaggio filettati", _T("{s}: preforo Ø {d:.2f} mm, poi maschio", s=con.screw, d=con.tap_drill))
+            _nut = ("Fori di fissaggio passanti", _T("Ø {d:.1f} mm, vite {s} e dado all'interno", d=_clear, s=con.screw))
             hrows = [("Foro centrale (passa il PTFE)", f"Ø {con.ptfe_diam:.1f} mm"),
                      ("Flangia quadrata del connettore", f"{con.flange:.1f} × {con.flange:.1f} mm"),
                      ("Interasse dei 4 fori di fissaggio", f"{con.spacing:.2f} mm"),
-                     ("Fori di fissaggio filettati", _T("{s}: preforo Ø {d:.2f} mm, poi maschio", s=con.screw, d=con.tap_drill)),
-                     ("… oppure passanti con dado", _T("Ø {d:.1f} mm, vite {s} e dado all'interno", d=con.fix_hole, s=con.screw)),
+                     ("Fori della flangia del connettore", _T("Ø {d:.2f} mm: la vite {s} passa", d=con.fix_hole, s=con.screw)),
+                     *((_tap, ("… oppure passanti con dado", _nut[1])) if lau.fix == "tap" else
+                       (_nut, ("… oppure filettati", _tap[1]))),
                      ("Pin centrale del connettore", f"Ø {con.pin_diam:.2f} mm"),
                      ("Frequenza massima del connettore", f"{con.f_max_ghz:g} GHz")]
             st.table({"Dato": [i18n.tr(a) for a, _ in hrows], "Valore": [b for _, b in hrows]})

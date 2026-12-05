@@ -383,10 +383,12 @@ def test_coax_custom_connector_fields_sketch_and_3d(isolated, band):
     assert at.number_input(key="coax_cu_tap_drill").value == 3.3
     assert geometry.COAX["custom"]["pin_diam"] == (2.5 if con == "N" else 0.9)
     at.toggle(key="coax_3d_ex").set_value(True).run()
+    at.radio(key="coax_fix").set_value("nut").run()
     assert not at.exception, _errors(at)
+    assert geometry.COAX["fix"] == "nut"
     other = "N" if con == "SMA" else "SMA"
     at.radio(key="coax_con").set_value(other).run()
     at.radio(key="coax_flange").set_value("custom").run()
     assert not at.exception, _errors(at)
     assert at.number_input(key="coax_cu_ptfe_diam").value == (4.1 if other == "SMA" else 7.0)
-    geometry.COAX.update(connector="auto", ports=1, flange=None, custom=None)
+    geometry.COAX.update(connector="auto", ports=1, flange=None, custom=None, fix="tap")
