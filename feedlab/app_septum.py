@@ -272,9 +272,9 @@ def render(S):
     c[2].download_button("📄 Disegno PDF", _pdf(js), file_name=f"{name}_disegno.pdf", mime="application/pdf",
                          key="sep_pdf")
     if c[3].button("🧊 Prepara STEP, STL e tutto il pacchetto", key="sep_pack_go"):
-        S["sep_pack"] = (js, _package(js))
-    if S.get("sep_pack") and S["sep_pack"][0] == js:
-        st.download_button("⬇️ Pacchetto completo (DXF, PDF, STEP, STL)", S["sep_pack"][1], file_name=f"{name}.zip",
+        S["sep_pack_data"] = (js, _package(js))
+    if S.get("sep_pack_data") and S["sep_pack_data"][0] == js:
+        st.download_button("⬇️ Pacchetto completo (DXF, PDF, STEP, STL)", S["sep_pack_data"][1], file_name=f"{name}.zip",
                            mime="application/zip", key="sep_pack")
     _openems_section(S, feed)
     _results_section(S, feed)

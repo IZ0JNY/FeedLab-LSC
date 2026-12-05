@@ -96,8 +96,8 @@ def _run_fake(tmp_path, feed, cfg, port):
 
 def test_openems_script_runs_and_results_load(tmp_path):
     fd = septum.design("om6aa", 1.296)
-    cfg = openems_septum.default_config(fd, cells_per_lambda=12, air_cells_per_lambda=8)
-    assert cfg.cells_per_lambda == 12
+    cfg = openems_septum.default_config(fd, cells_per_lambda=20, air_cells_per_lambda=8)
+    assert cfg.cells_per_lambda == 20
     assert openems_septum.default_config(fd).cells_per_lambda == 100          # Ivan's rule
     res = _run_fake(tmp_path, fd, cfg, 1)
     d = json.loads(res.read_text())

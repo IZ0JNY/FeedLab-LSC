@@ -95,6 +95,8 @@ _BUILD = r'''def build(sim_path):
     f0, f_lo, f_hi = G["f0_ghz"] * 1e9, C["f_lo"] * 1e9, C["f_hi"] * 1e9
     lam_min = C0 / f_hi / unit
     lam0 = C0 / f0 / unit
+    if int(C["cells_per_lambda"]) < 20:            # the 50 ohm ports need the probe to be a few cells wide
+        raise RuntimeError("septum feed: at least 20 cells per wavelength (30 for a quick test, 100 for results)")
     res = lam_min / C["cells_per_lambda"]
     air = int(C.get("air_cells_per_lambda") or 0)
     res_air = lam_min / air if 0 < air < C["cells_per_lambda"] else res
