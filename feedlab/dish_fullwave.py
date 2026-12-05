@@ -279,7 +279,8 @@ def _tube(p0, p1, rad: float, n: int = 12):
     return v, np.array(f, int)
 
 
-def model_figure(geo, dish: dict, height: int = 520, mesh_surface: bool = False):
+def model_figure(geo, dish: dict, height: int = 520, mesh_surface: bool = False, elev_deg: float = 30.0,
+                 environment: bool = True):
     """Plotly 3D view of what the openEMS / CST model holds: the feed (body of revolution), its probes, the
     paraboloid, the struts and the focus. Same coordinates as the model (mm): feed axis z, dish in front (+z)."""
     import plotly.graph_objects as go
@@ -345,23 +346,142 @@ def model_figure(geo, dish: dict, height: int = 520, mesh_surface: bool = False)
             mesh(v, f, "#444444" if st["mat"] == "metal" else "#c8e6a0", _tr("supporti"), show=k == 0)
         tr.append(go.Scatter3d(x=[0], y=[0], z=[dish["z_focus"]], mode="markers", marker=dict(size=5, color="red"),
                                name=_tr("fuoco")))
-    # shown like a real antenna (Ivan, 2026-12-05: "seen from below it looks like an umbrella"): the dish low,
-    # pointing up at VIEW_ELEV_DEG towards +x, feed and struts in front of it. Only the view turns, not the model.
-    e = np.radians(VIEW_ELEV_DEG)
+    # shown like a real antenna (Ivan, 2026-12-05: "seen from below it looks like an umbrella"): the dish on its mast,
+    # pointing up at elev_deg towards +x, feed and struts in front of it. Only the view turns, not the model.
+    if dish and environment:
+        tr += _beam_traces(geo, dish, _tr)
+    e = np.radians(elev_deg)
     th = np.arctan2(-np.cos(e), -np.sin(e))            # rotation about y taking the beam (−z) to (cos e, 0, sin e)
     c_, s_ = np.cos(th), np.sin(th)
+    piv = (dish["z_focus"] + dish["f"] + 0.06 * dish["D"]) if dish else 0.0   # pivot just behind the dish vertex
+    h = 0.62 * dish["D"] if (dish and environment) else 0.0                     # pivot height above the ground
     for t_ in tr:
-        x_, z_ = np.asarray(t_.x, float), np.asarray(t_.z, float)
-        t_.x, t_.z = x_ * c_ + z_ * s_, -x_ * s_ + z_ * c_
+        x_, z_ = np.asarray(t_.x, float), np.asarray(t_.z, float) - piv
+        t_.x, t_.z = x_ * c_ + z_ * s_, -x_ * s_ + z_ * c_ + h
+        if isinstance(t_.meta, dict) and "spill_dirs" in t_.meta:    # spillover: red where it looks at the ground
+            dv = np.asarray(t_.meta.pop("spill_dirs"), float)
+            up = (-dv[:, 0] * s_ + dv[:, 2] * c_) / np.linalg.norm(dv, axis=1)
+            t_.intensity = np.clip(up / 0.02, -1, 1)
+            t_.meta = None
+    if dish and environment:
+        tr = _environment_traces(dish, float(elev_deg), h, _tr) + tr
     fig = go.Figure(tr)
     ax = dict(visible=False)
+    sc = dict(aspectmode="data", xaxis=ax, yaxis=ax, zaxis=ax)
+    if dish and environment:          # fixed box: the same zoom at every elevation (the slider only turns the dish)
+        D = dish["D"]
+        rx, ry, rz = [-1.1 * D, 2.1 * D], [-1.6 * D, 1.6 * D], [0.0, h + 1.45 * D]
+        sc = dict(aspectmode="manual", aspectratio=dict(x=1.0, y=1.0, z=(rz[1] - rz[0]) / (3.2 * D)),
+                  xaxis=dict(ax, range=rx), yaxis=dict(ax, range=ry), zaxis=dict(ax, range=rz))
     fig.update_layout(height=height, margin=dict(l=0, r=0, t=10, b=0), legend=dict(orientation="h"),
-                      scene=dict(aspectmode="data", xaxis=ax, yaxis=ax, zaxis=ax,
-                                 camera=dict(eye=dict(x=1.05, y=-1.35, z=0.4), up=dict(x=0, y=0, z=1))))
+                      scene=dict(**sc,
+                                 bgcolor=SKY_TOP if (dish and environment) else None,
+                                 camera=dict(eye=dict(x=1.05, y=-1.35, z=0.4) if not (dish and environment)
+                                             else dict(x=0.3, y=-0.8, z=0.17),
+                                             center=dict(x=0.04, y=0, z=0.0) if (dish and environment) else None,
+                                             up=dict(x=0, y=0, z=1))))
     return fig
 
 
-VIEW_ELEV_DEG = 30.0      # elevation of the dish in the 3D view
+VIEW_ELEV_DEG = 30.0      # default elevation of the dish in the 3D view
+SKY_TOP = "#e3eef8"
+GROUND_IN = "#9fb884"
+SPILL_HOT, SPILL_COLD = "#f03e3e", "#a5c8e4"
+
+
+def rim_half_angle_deg(fD: float) -> float:
+    """Half angle under which the feed sees the rim of a prime-focus dish: 2·atan(1 / 4(f/D))."""
+    return math.degrees(2 * math.atan(1.0 / (4.0 * fD)))
+
+
+def _beam_traces(geo, dish: dict, _tr) -> list:
+    """Main beam (in front of the aperture, as wide as the dish then opening at the −3 dB width, widened for
+    the eye when it is very narrow) and the spillover: the feed's radiation that misses the rim, a cone from the
+    focus between the rim angle ψ0 and ψ0 + 14°, drawn as a short collar around the rim. Model coordinates (feed axis z, beam to −z). Each spillover vertex
+    carries the vertical component of its direction (filled in by model_figure after turning to the elevation)."""
+    import plotly.graph_objects as go
+    D, fl = dish["D"], dish["f"]
+    R = 0.5 * D
+    z_v = dish["z_focus"] + fl
+    z_ap = z_v - R ** 2 / (4 * fl)
+    lam = 299.792458 / float(geo.f_ghz)
+    hp = math.radians(max(70.0 * lam / D, 4.0))          # the beam is drawn at least 4° wide, else it is a line
+    L = 1.15 * D
+    s = np.linspace(0.0, 1.0, 24)
+    zz = z_ap - s * L
+    rr = 0.92 * R * (1 - s) ** 0.6 + np.tan(hp / 2) * s * L     # aperture-wide near the dish, then the −3 dB cone
+    v, f = _lathe(rr, zz, 64)
+    out = [go.Mesh3d(x=v[:, 0], y=v[:, 1], z=v[:, 2], i=f[:, 0], j=f[:, 1], k=f[:, 2], intensity=np.repeat(s, 64),
+                     colorscale=[[0, "#fcc419"], [1, "#fff3bf"]], opacity=0.26, showscale=False, flatshading=False,
+                     lighting=dict(ambient=0.9, diffuse=0.2, specular=0.0), name=_tr("fascio principale"),
+                     hoverinfo="name", showlegend=True)]
+    psi0 = math.radians(rim_half_angle_deg(dish["fD"]))
+    rho0 = 2 * fl / (1 + math.cos(psi0))
+    n_a, n_p = 10, 72
+    ps = np.linspace(psi0, psi0 + math.radians(14.0), n_a)
+    ph = np.linspace(0, 2 * np.pi, n_p, endpoint=False)
+    P, F = np.meshgrid(ps, ph, indexing="ij")
+    d = rho0 * (1.0 + 0.16 * (P - psi0) / (ps[-1] - psi0))
+    pts = np.stack([d * np.sin(P) * np.cos(F), d * np.sin(P) * np.sin(F), dish["z_focus"] + d * np.cos(P)], -1)
+    pts = pts.reshape(-1, 3)
+    tri = []
+    for i in range(n_a - 1):
+        for j in range(n_p):
+            a, b = i * n_p + j, i * n_p + (j + 1) % n_p
+            tri += [(a, b, b + n_p), (a, b + n_p, a + n_p)]
+    tri = np.array(tri, int)
+    sp = go.Mesh3d(x=pts[:, 0], y=pts[:, 1], z=pts[:, 2], i=tri[:, 0], j=tri[:, 1], k=tri[:, 2],
+                   opacity=0.55, flatshading=False, showscale=False, cmin=-1, cmax=1, showlegend=True,
+                   colorscale=[[0, SPILL_HOT], [0.5, SPILL_HOT], [0.5, SPILL_COLD], [1, SPILL_COLD]],
+                   lighting=dict(ambient=0.9, diffuse=0.2, specular=0.0),
+                   name=_tr("spillover (oltre il bordo)"), hoverinfo="name")
+    sp.meta = {"spill_dirs": (pts - [0.0, 0.0, dish["z_focus"]]).tolist()}
+    out.append(sp)
+    return out
+
+
+def _environment_traces(dish: dict, elev_deg: float, h: float, _tr) -> list:
+    """Ground (a disc fading into the sky colour at the horizon), the mast, and outside the dish
+    the elevation indicator: horizon, beam axis and the arc between them with its label. World coordinates."""
+    import plotly.graph_objects as go
+    D = dish["D"]
+    Rg = 1.6 * D
+    x0 = 0.5 * D
+    out = []
+    r = np.linspace(0.0, Rg, 24)
+    v, f = _lathe(r, np.zeros_like(r), 120)
+    v[:, 0] += x0
+    out.append(go.Mesh3d(x=v[:, 0], y=v[:, 1], z=v[:, 2], i=f[:, 0], j=f[:, 1], k=f[:, 2],
+                         intensity=np.hypot(v[:, 0] - x0, v[:, 1]) / Rg,
+                         colorscale=[[0, GROUND_IN], [0.55, GROUND_IN], [1, SKY_TOP]], showscale=False,
+                         lighting=dict(ambient=1.0, diffuse=0.0, specular=0.0), name=_tr("terreno (290 K)"),
+                         hoverinfo="name", showlegend=True))
+    v, f = _tube([0.0, 0.0, 0.0], [0.0, 0.0, h], 0.022 * D, 16)
+    out.append(go.Mesh3d(x=v[:, 0], y=v[:, 1], z=v[:, 2], i=f[:, 0], j=f[:, 1], k=f[:, 2], color="#868e96",
+                         flatshading=True, lighting=dict(ambient=0.5, diffuse=0.8, specular=0.3), name=_tr("palo"),
+                         hoverinfo="name", showlegend=False))
+    # elevation indicator in the vertical plane of the beam, outside the dish (radius > D/2): the horizon, the beam
+    # axis and the arc between them
+    y = 0.0
+    r1, r2 = 0.56 * D, 1.0 * D
+    e = math.radians(elev_deg)
+    out.append(go.Scatter3d(x=[r1, r2], y=[y, y], z=[h, h], mode="lines", hoverinfo="skip", showlegend=False,
+                            line=dict(color="#495057", width=3, dash="dash")))
+    out.append(go.Scatter3d(x=[r1 * math.cos(e), (r2 + 0.25 * D) * math.cos(e)], y=[y, y],
+                            z=[h + r1 * math.sin(e), h + (r2 + 0.25 * D) * math.sin(e)], mode="lines",
+                            hoverinfo="skip", showlegend=False, line=dict(color="#c92a2a", width=4)))
+    ra = 0.8 * D
+    aa = np.linspace(0.0, e, 48)
+    out.append(go.Scatter3d(x=ra * np.cos(aa), y=np.full_like(aa, y), z=h + ra * np.sin(aa), mode="lines",
+                            hoverinfo="skip", showlegend=False, line=dict(color="#c92a2a", width=5)))
+    am = 0.5 * e
+    out.append(go.Scatter3d(x=[(ra + 0.13 * D) * math.cos(am)], y=[y], z=[h + (ra + 0.13 * D) * math.sin(am)],
+                            mode="text", text=[f"<b>{elev_deg:.0f}°</b>"], textfont=dict(size=18, color="#c92a2a"),
+                            hoverinfo="skip", showlegend=False))
+    out.append(go.Scatter3d(x=[r2], y=[y], z=[h], mode="text", text=["  " + _tr("orizzonte")],
+                            textfont=dict(size=12, color="#495057"), textposition="middle right", hoverinfo="skip",
+                            showlegend=False))
+    return out
 
 
 # ------------------------------------------------------------------ CST far-field text files (ANTC input)
@@ -392,8 +512,15 @@ def read_cst_farfield(text: str) -> dict:
     quantity = "gain" if ("Gain" in head or "gain" in head) else "directivity"
     if ph[-1] - ph[0] > 359.5:                 # 0 and 360 both present: drop 360 (same direction)
         ph, grid = ph[:-1], grid[:, :-1]
+    i_t = np.unravel_index(np.argmax(grid), grid.shape)[0]
+    flipped = bool(th[i_t] > 90.0 and th[0] <= 0.0 + 1e-9 and th[-1] >= 180.0 - 1e-9)
+    if flipped:                                # beam to −z (FeedLab's CST macro): seen from the dish, θ' = 180 − θ,
+        th = 180.0 - th[::-1]                  # φ' = −φ, so the main beam is at θ = 0 as ANTC wants
+        phn = (-ph) % 360.0
+        order = np.argsort(phn)
+        ph, grid = phn[order], grid[::-1][:, order]
     return {"theta": th, "phi": ph, "value": 10 ** (grid / 10) if unit_db else grid, "quantity": quantity,
-            "header": head.strip()}
+            "header": head.strip(), "flipped": flipped}
 
 
 def antenna_temp_curve(theta, phi, value, elevs, model: str = "antc", tilt_phi_deg: float = 90.0, f_ghz: float = 1.296,

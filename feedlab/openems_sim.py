@@ -80,6 +80,8 @@ class DeepConfig:
                                           # on 50 Ω). Two runs (1 and 2) give the whole S matrix and circular polarisation
     sphere_theta: list = field(default_factory=list)   # explicit θ of the sphere (dish: fine around the beam)
     sphere_phi_step: float = 0.0          # φ step of the sphere (0 = sphere_step)
+    antc: dict = field(default_factory=dict)    # FeedLab LSC, feed + dish: T antenna and G/T at the working elevation
+                                          # by the ANTC method of Bill KB2SA, computed by the script (antc_payload)
     openems_root: str = ""                # filled in by openems_local when known
     label: str = ""
 
@@ -159,6 +161,17 @@ def dish_payload(geo: FeedGeometry, D_mm: float, fD: float, focus_mm: float, str
 # 0.5 cell = 1.1 mm, still below the probe Ø and the gap of the coaxial port)
 DISH_FF = dict(sphere=True, sphere_step=0.5, sphere_phi_step=2.0, theta_step=0.25,
                phi_cuts=[0.0, 45.0, 90.0, 135.0, 180.0, 225.0, 270.0, 315.0], min_cell_frac=0.5)
+
+
+def antc_payload(elev_deg: float, nf_db: float = 0.3, line_loss_db: float = 0.0, rms_mm: float = 0.0,
+                 tilt_phi_deg: float = 90.0) -> dict:
+    """FeedLab LSC: what the feed + dish script needs to compute T antenna and G/T at the working elevation with the
+    ANTC method (M. Macaš, R. Galuščák 2009, used by Bill KB2SA): the sky/ground brightness table against the zenith
+    angle, the elevation, the receiver. The script tilts the whole simulated far field to that elevation."""
+    from . import noise
+    return {"elev_deg": float(elev_deg), "nf_db": float(nf_db), "line_loss_db": float(line_loss_db),
+            "rms_mm": float(rms_mm), "tilt_phi_deg": float(tilt_phi_deg),
+            "profile_K": [float(x) for x in noise.brightness_profile("antc")]}
 
 
 def dish_geometry(d: dict, t: float, n: int = 241) -> dict:
@@ -336,6 +349,8 @@ Run:      python -u @@NAME@@            (openEMS >= 0.0.36 with its Python bindi
 Preview:  python @@NAME@@ --preview     (opens the model in AppCSXCAD, no simulation)
 Post:     python @@NAME@@ --post        (only port + far field again from sim_data, after a full run)
 Probe 2:  python @@NAME@@ --port 2      (two probes: feed probe 2 instead of probe 1)
+Elev.:    python @@NAME@@ --elev 20     (feed + dish: T antenna and G/T by ANTC at this elevation, default FeedLab's)
+          python @@NAME@@ --antc --elev 20   (only ANTC again from results.json, no simulation)
 Output:   results.json (load it in FeedLab, tab "Full-wave openEMS"), status.json, sim_data/
 """
 import os, sys, json, time, traceback
@@ -669,6 +684,71 @@ def _l(a):
     return a.round(int(8 - np.floor(np.log10(m)))).tolist()
 
 
+def antc(theta_deg, phi_deg, Et, Ep, pacc, elev_deg, s21_db=None):
+    """T antenna and G/T at elev_deg from the whole far field (ANTC, M. Macas and R. Galuscak 2009, the method of
+    Bill KB2SA): T_A = sum(P * T_b * dOmega) / sum(P * dOmega), the antenna tilted down from the zenith by 90 - elev
+    in the plane phi = tilt_phi (dish frame, beam at theta = 0). The script frame has the beam to -z: a direction
+    (x, y, z) here is (x, -y, -z) in the dish frame. Gain at the LNA input: simulated gain x Ruze x line loss."""
+    import numpy as np
+    A = C["antc"]
+    prof = np.asarray(A["profile_K"], float)
+    th = np.radians(np.asarray(theta_deg, float))
+    ph = np.radians(np.asarray(phi_deg, float))
+    TH, PH = th[:, None], ph[None, :]
+    x, y, z = np.sin(TH) * np.cos(PH), -np.sin(TH) * np.sin(PH), -np.cos(TH)      # dish frame
+    a = np.radians(90.0 - float(elev_deg))
+    tp = np.radians(float(A.get("tilt_phi_deg", 90.0)))
+    up = np.cos(a) * z - np.sin(a) * (x * np.cos(tp) + y * np.sin(tp))
+    zen = np.degrees(np.arccos(np.clip(up, -1.0, 1.0)))
+    tb = np.interp(zen, np.linspace(0.0, 180.0, len(prof)), prof)
+    te = np.concatenate([[th[0]], 0.5 * (th[1:] + th[:-1]), [th[-1]]])
+    wt = np.cos(te[:-1]) - np.cos(te[1:])
+    dp = np.diff(np.concatenate([ph, [ph[0] + 2 * np.pi]]))
+    w = wt[:, None] * (0.5 * (dp + np.roll(dp, 1)))[None, :]
+    P = np.abs(np.asarray(Et)) ** 2 + np.abs(np.asarray(Ep)) ** 2
+    t_ant = float((P * w * tb).sum() / (P * w).sum())
+    lam_mm = 299.792458 / G["f0_ghz"]
+    g = float(4 * np.pi * P.max() / (2 * 376.730313668) / pacc)
+    g *= np.exp(-(4 * np.pi * float(A.get("rms_mm", 0.0)) / lam_mm) ** 2) * 10 ** (-float(A.get("line_loss_db", 0.0)) / 10)
+    line = 10 ** (-float(A.get("line_loss_db", 0.0)) / 10)
+    t_rx = 290.0 * (10 ** (float(A.get("nf_db", 0.3)) / 10) - 1)
+    t_iso = 290.0 / 10 ** (-float(s21_db) / 10) if s21_db is not None else 0.0
+    t_sys = (t_ant + t_iso) * line + (1 - line) * 290.0 + t_rx
+    return dict(elev_deg=float(elev_deg), t_ant_K=t_ant, t_sys_K=t_sys, gain_dbi=float(10 * np.log10(g)),
+                g_over_t_db=float(10 * np.log10(g / t_sys)))
+
+
+def antc_report(sphere, s21_db=None, elev=None):
+    """ANTC at the working elevation and the whole curve 0-90 deg; writes gt_vs_elevation.csv and prints."""
+    import numpy as np
+    el0 = float(C["antc"]["elev_deg"] if elev is None else elev)
+    th, ph = np.asarray(sphere["theta"], float), np.asarray(sphere["phi"], float)
+    Et = np.asarray(sphere["Et_re"]) + 1j * np.asarray(sphere["Et_im"])
+    Ep = np.asarray(sphere["Ep_re"]) + 1j * np.asarray(sphere["Ep_im"])
+    curve = [antc(th, ph, Et, Ep, sphere["Pacc"], e, s21_db) for e in range(0, 91, 2)]
+    at = antc(th, ph, Et, Ep, sphere["Pacc"], el0, s21_db)
+    with open(os.path.join(HERE, "gt_vs_elevation.csv"), "w") as fh:
+        fh.write("elev_deg,t_ant_K,t_sys_K,g_over_t_dB\n")
+        for r in curve:
+            fh.write("%g,%.2f,%.2f,%.3f\n" % (r["elev_deg"], r["t_ant_K"], r["t_sys_K"], r["g_over_t_db"]))
+    print("ANTC (Bill KB2SA) @ %.0f deg elevation: T antenna %.1f K, Tsys %.1f K, G %.2f dBi, G/T %.2f dB/K"
+          % (at["elev_deg"], at["t_ant_K"], at["t_sys_K"], at["gain_dbi"], at["g_over_t_db"]), flush=True)
+    return dict(at, curve=curve)
+
+
+def antc_only(elev):
+    """--antc: T antenna and G/T again from results.json at another elevation (no simulation, seconds)."""
+    with open(os.path.join(HERE, "results.json")) as fh:
+        out = json.load(fh)
+    if not out.get("sphere"):
+        raise RuntimeError("--antc: results.json has no far-field sphere")
+    s21_db = (out.get("antc") or {}).get("s21_db")
+    out["antc"] = antc_report(out["sphere"], s21_db, elev)
+    out["antc"]["s21_db"] = s21_db
+    with open(os.path.join(HERE, "results.json"), "w") as fh:
+        json.dump(out, fh)
+
+
 def main(post_only=False):
     """post_only (--post): skip the FDTD run and only redo port + far field from the data already in
     sim_data (same script, same mesh): seconds instead of the whole simulation."""
@@ -735,8 +815,17 @@ def main(post_only=False):
                       Ep_re=_l(Ep.real), Ep_im=_l(Ep.imag), Prad=float(np.real(rs.Prad[0])),
                       Dmax_dbi=float(10 * np.log10(np.real(rs.Dmax[0]))), Pacc=float(np.interp(f0, freq, pacc)))
 
+    ant = None
+    if sphere is not None and C.get("dish") and C.get("antc"):        # ANTC at the working elevation (Bill KB2SA)
+        status("antc", elev_deg=float(C["antc"]["elev_deg"]))
+        s21_db = None
+        if s_other is not None:
+            s21_db = float(20 * np.log10(abs(np.interp(f0, freq, s_other.real) + 1j * np.interp(f0, freq, s_other.imag))
+                                         + 1e-15))
+        ant = antc_report(sphere, s21_db)
+        ant["s21_db"] = s21_db
     i0 = int(np.argmin([abs(x["f_ghz"] - G["f0_ghz"]) for x in ff]))
-    out = dict(format="feedlab-openems-results", version=2,
+    out = dict(antc=ant, format="feedlab-openems-results", version=2,
                meta=dict(kind=G["kind"], f0_ghz=G["f0_ghz"], params=G["params"], label=C.get("label", "")),
                geometry=G, config=C, mesh=m["info"],
                timing=dict(fdtd_s=t_fdtd, total_s=time.time() - T_START, post_only=bool(post_only)),
@@ -764,7 +853,12 @@ if __name__ == "__main__":
         else:
             if "--port" in sys.argv:            # two probes: feed the other one (CP needs one run per probe)
                 C["excite_port"] = int(sys.argv[sys.argv.index("--port") + 1])
-            main(post_only="--post" in sys.argv)
+            if "--elev" in sys.argv and C.get("antc"):
+                C["antc"]["elev_deg"] = float(sys.argv[sys.argv.index("--elev") + 1])
+            if "--antc" in sys.argv:
+                antc_only(None)
+            else:
+                main(post_only="--post" in sys.argv)
     except BaseException as e:
         status("error", error="%s: %s" % (type(e).__name__, e), trace=traceback.format_exc()[-4000:])
         traceback.print_exc()

@@ -159,13 +159,7 @@ def performance(kind: str, f_ghz: float, sc: Scenario, geo, pat: patterns.Patter
     struts = rxchain.Struts(int(sc.struts_n or 0), float(sc.strut_w_mm or 0.0), sc.strut_mat or "none")
     eta_tot *= (1 - leak) * struts.efficiency(sc.D_mm)
     G = reflector.gain_dbi(sc.D_mm, lam, max(eta_tot * line, 1e-6))
-    tsky = noise.sky_temp(sc.elev_deg, sc.zenith_atten_db, f_ghz=f_ghz)
-    if sc.dish_kind == "prime":
-        ta = noise.antenna_temp_prime_focus(pat, sc.fD, sc.elev_deg, tsky, sc.t_ground, n_phi=72, mesh_leakage=leak)
-    else:
-        spill_T = sc.offset_spill_ground_frac * sc.t_ground + (1 - sc.offset_spill_ground_frac) * tsky
-        ta = e.spillover * (tsky * (1 - leak) + sc.t_ground * leak) + (1 - e.spillover) * spill_T
-    ta += struts.noise_K(sc.D_mm, sc.t_ground)
+    ta = _t_ant(sc, pat, f_ghz, e.spillover, leak, struts, sc.elev_deg)
     ts = rxchain.system_temp(ta, loss_db, sc.t_rx_K, rxchain.isolation_noise_K(sc.port_iso_db))
     ts.update(struts=struts.noise_K(sc.D_mm, sc.t_ground), struts_eff=struts.efficiency(sc.D_mm), leak=leak)
     t_sys = ts["sys"]
@@ -173,6 +167,32 @@ def performance(kind: str, f_ghz: float, sc: Scenario, geo, pat: patterns.Patter
     params = {k: float(geo.params[PARAM_FROM_GEOM[k]]) for k, _, _ in TUNABLE.get(kind, [])}
     return Result(params, eta_tot * line, e.spillover, e.illumination, e.phase, e.polarization, e.blockage,
                   e.edge_taper_db, G, ta, gt, s11, pc * lam, ohm, pat, modes, ts)
+
+
+def _t_ant(sc: Scenario, pat, f_ghz: float, spill: float, leak: float, struts, elev_deg: float) -> float:
+    """Antenna temperature (K) at elev_deg: sky and ground seen by the feed pattern, mesh leakage, struts."""
+    tsky = noise.sky_temp(max(float(elev_deg), 0.5), sc.zenith_atten_db, f_ghz=f_ghz)
+    if sc.dish_kind == "prime":
+        ta = noise.antenna_temp_prime_focus(pat, sc.fD, float(elev_deg), tsky, sc.t_ground, n_phi=72, mesh_leakage=leak)
+    else:
+        spill_T = sc.offset_spill_ground_frac * sc.t_ground + (1 - sc.offset_spill_ground_frac) * tsky
+        ta = spill * (tsky * (1 - leak) + sc.t_ground * leak) + (1 - spill) * spill_T
+    return ta + struts.noise_K(sc.D_mm, sc.t_ground)
+
+
+def elevation_curve(kind: str, f_ghz: float, sc: Scenario, geo, pat: patterns.Pattern, elevs) -> tuple[Result, list]:
+    """FeedLab LSC: the dish performance at sc.elev_deg and T antenna, Tsys and G/T against elevation (fast model:
+    the feed pattern on the dish, sky above the horizon, ground at t_ground below). The gain does not change with
+    elevation, only the noise: so one efficiency computation serves the whole curve."""
+    base = performance(kind, f_ghz, sc, geo, pat)
+    struts = rxchain.Struts(int(sc.struts_n or 0), float(sc.strut_w_mm or 0.0), sc.strut_mat or "none")
+    rows = []
+    for el in elevs:
+        ta = _t_ant(sc, pat, f_ghz, base.spill, base.tsys.get("leak", 0.0), struts, float(el))
+        ts = rxchain.system_temp(ta, base.tsys["loss_db"], sc.t_rx_K, rxchain.isolation_noise_K(sc.port_iso_db))
+        rows.append({"elev": float(el), "t_ant": ta, "t_sys": ts["sys"],
+                     "g_over_t_db": base.gain_dbi - 10 * math.log10(ts["sys"])})
+    return base, rows
 
 
 STEP_HORNS = ("pickett_potter", "skobelev")
