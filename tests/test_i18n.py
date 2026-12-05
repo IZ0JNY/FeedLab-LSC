@@ -95,7 +95,8 @@ def test_manual_cover_and_pdfs():
     """The manual cover uses FeedLab's own 3D renders (docs/manual/tools/make_cover.py) and both PDFs exist."""
     from pathlib import Path
     man = Path(__file__).resolve().parent.parent / "docs" / "manual"
-    for f in ("hero_w2imu", "corrugated", "ve4ma", "chaparral", "skobelev", "pickett", "plate_drawing"):
+    for f in ("hero_w2imu", "corrugated", "ve4ma", "chaparral", "skobelev", "pickett", "plate_drawing",   # English
+              "hero_kb2sa", "w2imu", "lsc_ve4ma", "lsc_chaparral", "kb2sa", "connector_drawing"):                                     # Italian (LSC)
         assert (man / "img" / "cover" / f"{f}.png").exists(), f
     for pdf in i18n.MANUALS.values():
         assert (man / pdf).stat().st_size > 100_000, pdf
