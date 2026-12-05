@@ -34,11 +34,16 @@ Misure in FeedLab: `feedlab/septum.py` (`OK1DFC_PROBE`, `OM6AA_STEPS`, `OM6AA_PR
 |---|---|---|---|---|---|---|
 | OK1DFC | −24,1 dB | 29,5 dB | 2,1 dB | LHCP | 72,5 % | 73,0 % |
 | W1GHZ (choke) | −22,0 dB | 23,7 dB | 2,2 dB | LHCP | 76,3 % | 76,2 % |
+| OM6AA | −19,7 dB (−16,2 nel ±2 %) | 17,7 dB (15,9 nel ±2 %) | 2,8 dB | LHCP | 70,8 % | 70,5 % |
 
 Porta 1 = LHCP, porta 2 = RHCP (con la sonda 1 dal lato +y). Confronto: W1GHZ dà per il septum OK1DFC
 isolamento circa 24 dB e cross-polarizzazione 21 dB.
 
-File: `results/septum_verify_ok1dfc_1296_100cpl_p1.json`, `results/septum_verify_w1ghz_1296_100cpl_p1.json`.
+OM6AA: a 100 celle/λ isolamento e AR sono peggiori che a 30 celle/λ (17,7 contro 20,0 dB, 2,8 contro 1,6 dB): le misure
+dei gradini di OM6AA non sono pubblicate e l'ottimizzazione a maglia grossa non basta. Da rifinire a maglia fine.
+
+File: `results/septum_verify_ok1dfc_1296_100cpl_p1.json`, `results/septum_verify_w1ghz_1296_100cpl_p1.json`,
+`results/septum_verify_om6aa_1296_100cpl_p1.json`.
 
 ## Feed + parabola 1,9 m (per Bill KB2SA)
 
