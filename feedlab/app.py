@@ -2313,7 +2313,7 @@ def _quote_section(geo):
                      f"{html.escape(i18n.tr('Totale per un feed'))}</td>" + "".join(
                          f"<td {td}>{eur(est[q].total[lv][1])}</td>" for lv, _ in lv_ for q in (1, 10)) + "</tr>")
             if est[1].diy:              # only the cut parts: the user rolls, rivets or solders (Ivan: «prezzo alto?»)
-                body += (f"<tr><td {tl}>{html.escape(i18n.tr('Solo pezzi tagliati (calandri e rivetti o stagni tu)'))}"
+                body += (f"<tr><td {tl}>{html.escape(i18n.tr('Fai da te: tubo e lamiere già tagliati, calandri e rivetti o stagni tu'))}"
                          "</td>" + "".join(f"<td {td}>{eur(est[q].diy[lv])}</td>" for lv, _ in lv_ for q in (1, 10)) +
                          "</tr>")
             _st.markdown(f'<table style="border-collapse:collapse;margin:0.4rem 0 0.2rem 0"><thead><tr>{head1}</tr>'

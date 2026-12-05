@@ -28,7 +28,7 @@ def test_parts_and_prices_follow_size_and_material(kind, tmp_path):
     # files for the laser shop
     dxf = C.blanks_dxf(big).decode("ascii").split("\n")
     assert dxf[:2] == ["0", "SECTION"] and dxf[-3:-1] == ["0", "EOF"] and len(dxf) % 2 == 1
-    assert dxf.count("CIRCLE") >= 1 and dxf.count("TEXT") == len(C.flat_blanks(big))
+    assert dxf.count("CIRCLE") >= 1 and dxf.count("TEXT") == 2 * len(C.flat_blanks(big))
     csv = C.cut_list_csv(big, AL).decode("utf-8-sig").splitlines()
     assert len(csv) == len(parts) + 1
 

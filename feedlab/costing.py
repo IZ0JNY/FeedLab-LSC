@@ -13,7 +13,7 @@ The LSC feeds (23-6 cm) are big: they are not machined from solid as in FeedLab,
 The parts come from the inner profile (cylinders and cones of the horn, wall `wall`), the backshort plate and every
 extra metal section (choke rings: an L made of a flat floor and an outer band). Three price levels: online
 services in Asia, Europe and the USA. The constants were set from public price lists of the online laser-cutting
-and machining services (2026); the result is an order of magnitude (about ±40 %), shipping, VAT and customs excluded.
+and machining services and of metal retailers (2026), revised down on Ivan's check (2026-12-05: «500 euro è tantissimo»); the result is an order of magnitude (about ±40 %), shipping, VAT and customs excluded.
 """
 from __future__ import annotations
 
@@ -27,23 +27,23 @@ from dataclasses import dataclass, field
 # (set-up per order, per piece); weld_m: € per metre of TIG seam on aluminium; plating_dm2 / plating_setup:
 # silver plating; min_order: smallest order line; print_cm3 / print_setup: 3D print (PETG/PLA, FDM).
 LEVELS = {
-    "asia": dict(eur_h=30.0, laser_setup=15.0, laser_m=0.8, pierce=0.05, sheet_kg=5.0, tube_kg=6.0,
-                 roll_setup=20.0, roll_pc=6.0, weld_m=25.0, plating_dm2=0.8, plating_setup=25.0, min_order=15.0,
+    "asia": dict(eur_h=25.0, laser_setup=8.0, laser_m=0.5, pierce=0.04, sheet_kg=4.5, tube_kg=5.0,
+                 roll_setup=8.0, roll_pc=6.0, weld_m=15.0, plating_dm2=0.8, plating_setup=25.0, min_order=10.0,
                  print_cm3=0.10, print_setup=5.0),
-    "europe": dict(eur_h=65.0, laser_setup=35.0, laser_m=1.6, pierce=0.12, sheet_kg=9.0, tube_kg=10.0,
-                   roll_setup=45.0, roll_pc=15.0, weld_m=60.0, plating_dm2=1.8, plating_setup=60.0, min_order=40.0,
+    "europe": dict(eur_h=50.0, laser_setup=15.0, laser_m=0.9, pierce=0.08, sheet_kg=7.0, tube_kg=8.0,
+                   roll_setup=15.0, roll_pc=12.0, weld_m=30.0, plating_dm2=1.5, plating_setup=50.0, min_order=25.0,
                    print_cm3=0.20, print_setup=10.0),
-    "usa": dict(eur_h=80.0, laser_setup=40.0, laser_m=1.8, pierce=0.15, sheet_kg=10.0, tube_kg=12.0,
-                roll_setup=55.0, roll_pc=18.0, weld_m=70.0, plating_dm2=2.0, plating_setup=70.0, min_order=45.0,
+    "usa": dict(eur_h=60.0, laser_setup=18.0, laser_m=1.0, pierce=0.10, sheet_kg=8.0, tube_kg=9.0,
+                roll_setup=18.0, roll_pc=14.0, weld_m=35.0, plating_dm2=1.8, plating_setup=60.0, min_order=30.0,
                 print_cm3=0.22, print_setup=12.0),
 }
 SPREAD = (0.7, 1.4)          # low / high end of the range around the central value
 TUBE_MAX_OD = 220.0          # mm: wider cylinders are rolled from sheet (thin-wall tubes above this are rare)
 SHEET_MARGIN = 10.0          # mm around every flat blank (nesting, holding)
-FACE_MIN = 4.0               # lathe: minutes to cut and face one tube end at Ø 100 mm (grows with the diameter)
+FACE_MIN = 3.0               # lathe: minutes to cut and face one tube end at Ø 100 mm (grows with the diameter)
 TAP_MIN = 1.2                # minutes per drilled + tapped hole (connector flange screws)
 DRILL_MIN = 0.8              # minutes per plain hole (PTFE of the connector)
-CONE_ROLL = 2.5              # a cone is harder to roll than a cylinder
+CONE_ROLL = 1.6              # a cone is harder to roll than a cylinder
 LEARNING = 0.12              # unit time × quantity^-LEARNING
 PRINT_BED = 250.0            # mm: largest piece of a common FDM printer (longer feeds are printed in pieces)
 
@@ -349,33 +349,67 @@ def _bbox(ent):
         if e[0] == "line":
             xs += [e[1], e[3]]
             ys += [e[2], e[4]]
-        else:                                   # arcs: the whole circle is a safe (slightly wide) box
-            xs += [e[1] - e[3], e[1] + e[3]]
-            ys += [e[2] - e[3], e[2] + e[3]]
+        else:                                   # circle / arc: points along the curve
+            a0, a1 = (e[4], e[5]) if e[0] == "arc" else (0.0, 360.0)
+            for i in range(73):
+                a = math.radians(a0 + (a1 - a0) * i / 72)
+                xs.append(e[1] + e[3] * math.cos(a))
+                ys.append(e[2] + e[3] * math.sin(a))
     return min(xs), min(ys), max(xs), max(ys)
 
 
+def _text(rows, x, y, h, txt, centre=False):
+    rows += ["0", "TEXT", "8", "LABELS", "10", f"{x:.3f}", "20", f"{y:.3f}", "40", f"{h:.2f}", "1", txt]
+    if centre:                                  # horizontal centre, alignment point = insertion point
+        rows += ["72", "1", "11", f"{x:.3f}", "21", f"{y:.3f}"]
+
+
 def blanks_dxf(geo, tr=lambda s: s) -> bytes:
-    """DXF (R12, mm) with every flat blank side by side and its label (part, thickness): the file a laser-cutting
-    shop asks for. One layer per blank."""
+    """DXF (R12, mm) with every flat blank side by side: under each blank its number and thickness (short, so it
+    stays inside the blank width), and below all of them the legend with the part names. One layer per blank.
+    Text height 1 % of the drawing width, so the labels stay readable and inside the drawing."""
+    blanks = flat_blanks(geo)
+    boxes = [_bbox(ent) for _n, _t, ent in blanks]
+    gap = 20.0
+    # rows no wider than ~1 m (or the widest blank): a long strip does not stretch the drawing
+    row_w = max([1000.0] + [b[2] - b[0] for b in boxes])
+    rows_of, cur, w = [], [], 0.0
+    for k, b in enumerate(boxes):
+        bw = b[2] - b[0]
+        if cur and w + gap + bw > row_w:
+            rows_of.append(cur)
+            cur, w = [], 0.0
+        w += (gap if cur else 0.0) + bw
+        cur.append(k)
+    if cur:
+        rows_of.append(cur)
+    h = max(3.0, min(12.0, row_w / 100.0))
     rows = ["0", "SECTION", "2", "HEADER", "9", "$INSUNITS", "70", "4", "0", "ENDSEC", "0", "SECTION", "2", "ENTITIES"]
-    x = 0.0
-    for k, (name, t, ent) in enumerate(flat_blanks(geo), 1):
-        x0, y0, x1, _y1 = _bbox(ent)
-        dx = x - x0
-        lay = f"BLANK_{k}"
-        for e in ent:
-            if e[0] == "circle":
-                rows += ["0", "CIRCLE", "8", lay, "10", f"{e[1] + dx:.3f}", "20", f"{e[2]:.3f}", "40", f"{e[3]:.3f}"]
-            elif e[0] == "arc":
-                rows += ["0", "ARC", "8", lay, "10", f"{e[1] + dx:.3f}", "20", f"{e[2]:.3f}", "40", f"{e[3]:.3f}",
-                         "50", f"{e[4]:.4f}", "51", f"{e[5]:.4f}"]
-            else:
-                rows += ["0", "LINE", "8", lay, "10", f"{e[1] + dx:.3f}", "20", f"{e[2]:.3f}",
-                         "11", f"{e[3] + dx:.3f}", "21", f"{e[4]:.3f}"]
+    y_top = 0.0
+    for ks in rows_of:
+        tall = max(boxes[k][3] - boxes[k][1] for k in ks)
+        x = 0.0
+        for k in ks:
+            name, t, ent = blanks[k]
+            x0, y0, x1, y1 = boxes[k]
+            dx, dy = x - x0, y_top - y1                      # blanks of a row aligned on their top edge
+            lay = f"BLANK_{k + 1}"
+            for e in ent:
+                if e[0] == "circle":
+                    rows += ["0", "CIRCLE", "8", lay, "10", f"{e[1] + dx:.3f}", "20", f"{e[2] + dy:.3f}", "40", f"{e[3]:.3f}"]
+                elif e[0] == "arc":
+                    rows += ["0", "ARC", "8", lay, "10", f"{e[1] + dx:.3f}", "20", f"{e[2] + dy:.3f}", "40",
+                             f"{e[3]:.3f}", "50", f"{e[4]:.4f}", "51", f"{e[5]:.4f}"]
+                else:
+                    rows += ["0", "LINE", "8", lay, "10", f"{e[1] + dx:.3f}", "20", f"{e[2] + dy:.3f}",
+                             "11", f"{e[3] + dx:.3f}", "21", f"{e[4] + dy:.3f}"]
+            hk = min(h, max(2.0, (x1 - x0) / 6.0))           # short label, never wider than its blank
+            _text(rows, x + (x1 - x0) / 2, y_top - tall - 1.8 * h, hk, f"{k + 1}  ({t:.1f} mm)", centre=True)
+            x += (x1 - x0) + gap
+        y_top -= tall + 4.0 * h
+    for k, (name, t, _e) in enumerate(blanks, 1):         # legend, left-aligned under the blanks
         label = f"{k}. {tr(name)} - {t:.1f} mm".encode("ascii", "replace").decode()
-        rows += ["0", "TEXT", "8", "LABELS", "10", f"{x:.3f}", "20", f"{y0 - 12:.3f}", "40", "6", "1", label]
-        x += (x1 - x0) + 20.0
+        _text(rows, 0.0, y_top - 1.6 * k * h, h, label)
     rows += ["0", "ENDSEC", "0", "EOF"]
     return ("\n".join(rows) + "\n").encode("ascii")
 
