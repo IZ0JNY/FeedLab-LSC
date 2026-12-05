@@ -2268,6 +2268,95 @@ def _production_check(plv, gfeed, system):
                    "guida circolare e sotto i fori ciechi · lamatura ≤ 40 % dello spessore della piastrina.")
 
 
+def _quote_section(geo):
+    """FeedLab LSC: indicative cost of the feed (tube + laser-cut sheet + rolling + joints, from the geometry), the
+    package for a real quote (STEP, DXF of the sheet blanks, parts list) and the online workshops to send it to.
+    Nothing is uploaded by FeedLab (Ivan, 2026-12-05: «una lista di officine come su FeedLab e stima dei prezzi»;
+    «molte sono lamiere tagliate come i setti»)."""
+    from feedlab import cnc_services, costing
+    from feedlab import report as _rep
+    with st.container(border=True):
+        st.subheader("💶 Quanto costa farlo? STIMA del prezzo e preventivo")
+        st.caption("Stima calcolata da FeedLab sulle quote del feed: tubo tagliato e sfacciato al tornio, lamiera "
+                   "tagliata al laser (fondo, anelli, cono), lamiera calandrata dove il tubo commerciale non basta, "
+                   "giunzioni e fori del connettore. Per il prezzo vero carica il pacchetto qui sotto sul sito di "
+                   "un'officina: FeedLab non invia nessun file.")
+        try:
+            est = {q: costing.estimate(geo, q, S.material) for q in (1, 10)}
+        except Exception as ex_:
+            _diag.log_exc("cost estimate")
+            est = None
+            st.caption(_T("Stima non disponibile: {e}", e=ex_))
+        if est is not None:
+            def eur(x):
+                return f"{costing.round_eur(x)} €"
+
+            def lab(r):
+                name, _proc, _vals, extra = r
+                if _proc == "joint":
+                    return _T(name, j=i18n.tr(costing.joining(S.material)), m=extra)
+                if _proc == "print":
+                    return _T(name, n=extra)
+                return i18n.tr(name)
+            lv_ = (("asia", "Asia"), ("europe", "Europa"), ("usa", "USA"))
+            th = 'style="padding:6px 14px;text-align:center;border-bottom:1px solid rgba(128,128,128,.35)"'
+            td = 'style="padding:6px 14px;text-align:center"'
+            tl = 'style="padding:6px 14px;text-align:left"'
+            head1 = f"<th {th}></th>" + "".join(f'<th colspan="2" {th}>{i18n.tr(n)}</th>' for _, n in lv_)
+            head2 = f"<th {th}></th>" + "".join(f"<th {th}>{i18n.tr('1 feed')}</th><th {th}>{i18n.tr('10 feed (cad.)')}</th>"
+                                               for _ in lv_)
+            body = ""
+            for i, r in enumerate(est[1].rows):
+                body += f"<tr><td {tl}>{html.escape(lab(r))}</td>" + "".join(
+                    f"<td {td}>{eur(est[q].rows[i][2][lv])}</td>" for lv, _ in lv_ for q in (1, 10)) + "</tr>"
+            body += (f'<tr style="font-weight:600;border-top:1px solid rgba(128,128,128,.35)"><td {tl}>'
+                     f"{html.escape(i18n.tr('Totale per un feed'))}</td>" + "".join(
+                         f"<td {td}>{eur(est[q].total[lv][1])}</td>" for lv, _ in lv_ for q in (1, 10)) + "</tr>")
+            _st.markdown(f'<table style="border-collapse:collapse;margin:0.4rem 0 0.2rem 0"><thead><tr>{head1}</tr>'
+                         f"<tr>{head2}</tr></thead><tbody>{body}</tbody></table>", unsafe_allow_html=True)
+            st.warning("⚠️ **È solo una STIMA** (circa ±40 %), non un preventivo: il prezzo vero lo dà l'officina "
+                       "quando carichi il pacchetto. IVA e spedizione escluse.")
+            if costing.material_class(S.material) is None:
+                st.caption("Feed stampato in 3D: prezzo della sola stampa, a pezzi se il feed supera il piano della "
+                           "stampante. La metallizzazione (vernice al rame o elettrodeposizione) è a parte.")
+            else:
+                st.caption("Calandratura e saldatura dei cilindri larghi e del cono: pochi siti le prezzano subito, "
+                           "spesso serve una richiesta o un'officina vicina. Al posto della saldatura vanno bene anche "
+                           "rivetti o viti, purché il contatto elettrico sia continuo lungo tutta la giunzione.")
+            if costing.plated(S.material):
+                st.caption("Argentatura stimata in base alla superficie: chiedila esplicitamente.")
+        _st.markdown("**📦 " + i18n.tr("Pacchetto per il preventivo") + "** — " +
+                     i18n.tr("lo STEP del feed, il DXF delle lamiere da tagliare al laser e la distinta dei pezzi (CSV)."))
+        k1, k2, _k3 = st.columns([3, 2, 2], vertical_alignment="bottom")
+        _sig = (S.feed_kind, S.f_ghz, S.material, repr(geo.params))
+        if k1.button("📦 Prepara il pacchetto (STEP + DXF + CSV)", key="quote_pack"):
+            with st.spinner("OpenCascade…"):
+                wdir = WORK / "outputs"
+                wdir.mkdir(exist_ok=True)
+                base = f"FeedLab_{S.feed_kind}_{S.f_ghz:.3f}GHz"
+                _en = i18n.get_lang() == "en"
+                files = {f"{base}.stp": cad.export_step(geo, wdir / "feed_quote.step").read_bytes(),
+                         f"{base}_{'sheet_blanks' if _en else 'lamiere'}.dxf": costing.blanks_dxf(geo, i18n.tr),
+                         f"{base}_{'parts' if _en else 'distinta'}.csv": costing.cut_list_csv(geo, S.material, i18n.tr)}
+                S["quote_zip"] = (_sig, _rep.zip_all(files))
+        if S.get("quote_zip") and S["quote_zip"][0] == _sig:
+            k2.download_button("⬇️ Scarica il pacchetto (ZIP)", S["quote_zip"][1],
+                               file_name=f"FeedLab_{'quote' if i18n.get_lang() == 'en' else 'preventivo'}_{S.f_ghz:g}GHz.zip",
+                               mime="application/zip", key="quote_zip_dl")
+        with st.expander("🌍 Officine online: carica il pacchetto e ricevi il preventivo", expanded=False):
+            lang = i18n.get_lang()
+            st.caption("Solo servizi online, controllati il 5/12/2026. Per le lamiere carica il DXF, per i tubi e la "
+                       "tornitura lo STEP. Nessun accordo commerciale con FeedLab.")
+            for proc, p_it, p_en in cnc_services.PROCESSES:
+                _st.markdown(f"#### {p_en if lang == 'en' else p_it}")
+                cols = st.columns(len(cnc_services.REGIONS))
+                for col, (reg, it_, en_) in zip(cols, cnc_services.REGIONS):
+                    items = cnc_services.by_region(reg, lang, proc)
+                    if items:
+                        col.markdown(f"**{en_ if lang == 'en' else it_}**  \n" +
+                                     "  \n".join("• " + cnc_services.line(s_, lang) for s_ in items))
+
+
 def _screw_advice(plv, gfeed, d, system):
     """Recommended screws with their commercial length (the same ones drawn in the 3D detail), for every scheme."""
     from feedlab import assembly3d
@@ -2722,6 +2811,12 @@ with tabs[9]:
                         else "text/csv" if name.endswith(".csv") else "application/zip" if name.endswith(".zip")
                         else "application/octet-stream")
                 st.download_button(f"⬇️ {name}", data, file_name=name, mime=mime, key=f"dl_{name}")
+        # price ESTIMATE, package for the quote and online workshops (as in FeedLab, adapted to sheet + tube feeds)
+        try:
+            _quote_section(current_geometry())
+        except Exception as ex_:
+            _diag.log_exc("cost estimate")
+            st.caption(_T("Stima dei costi non disponibile: {e}", e=ex_))
     st.divider()
     # the three ways to open a project, side by side (they wrap on narrow windows)
     _oc = st.columns(3, gap="large")
