@@ -1,1 +1,1 @@
-verify_septum.py dish ok1dfc 1900 0.35 2
+verify_septum.py feed om6aa 1.296 100 1
