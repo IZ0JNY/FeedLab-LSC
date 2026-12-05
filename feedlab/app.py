@@ -945,7 +945,8 @@ with st.sidebar:
     if all(S.get(f"rxc_{k}") is not None for k in ("struts_n", "strut_w_mm", "strut_mat", "iso_db")):
         S["rx_chain"] = {k: S[f"rxc_{k}"] for k in ("struts_n", "strut_w_mm", "strut_mat", "iso_db")}
     geometry.COAX.update(connector=S.get("coax_con") or "auto", ports=int(S.get("coax_ports") or 1),
-                         flange=S.get("coax_flange"), custom=S.get("coax_custom"), fix=S.get("coax_fix") or "tap")
+                         flange=S.get("coax_flange"), custom=S.get("coax_custom"), fix=S.get("coax_fix") or "tap",
+                         seat=S.get("coax_seat") or "shim")
     # base of the feed: round disc or square like the waveguide flange (WR-90, WR-75, WR-42… have square flanges)
     from feedlab import flanges as _fl
     from feedlab.waveguide import suggest_rect_wg as _sug
@@ -1079,7 +1080,7 @@ def _project_snapshot():
     """Plain copy of what the project file needs (the build runs in a background thread)."""
     keys = ["f_ghz", "dish", "feed_kind", "material", "overrides", "wall", "base_t", "base_shape", "wr_wg", "mount_cfg",
             "mount_ui", "plate_rf", "fd_design", "ill_mode", "ill_taper", "ill_goal", "outer_mode", "outer_fillet",
-            "lab_scenario", "measurements", "coax_con", "coax_ports", "coax_flange", "coax_custom", "coax_fix", "rx_chain"]
+            "lab_scenario", "measurements", "coax_con", "coax_ports", "coax_flange", "coax_custom", "coax_fix", "coax_seat", "rx_chain"]
     return {k: S.get(k) for k in keys}
 
 
@@ -2471,6 +2472,60 @@ def _coax_custom_section(lau):
                              "filettato serve solo a capire il montaggio."))
 
 
+def _coax_seat_section(geo, lau):
+    """The flat flange on the round tube (Ivan, 5/12/2026): shim/file by hand, saddle adapter (STEP/STL), or the
+    wall milled flat under the flange (wall left checked)."""
+    from feedlab import cad
+    from feedlab import probe as _probe
+    si = _probe.seat_info(lau)
+    st.radio("Appoggio della flangia sul tubo", list(_probe.SEATS), key="coax_seat",
+             format_func=lambda k: {"shim": i18n.tr("a mano (lima o spessore)"), "saddle": i18n.tr("adattatore a sella"),
+                                    "flat": i18n.tr("zona spianata sul feed")}[k],
+             help="la flangia del connettore è piana, il tubo è tondo: agli angoli resta una luce. Vale per il modello "
+                  "3D, lo STEP/STL e il disegno PDF")
+    d_out = 2 * si["R_out"]
+    if lau.seat == "shim":
+        (st.caption if si["gap"] <= 0.3 else st.info)(_T(
+            "La flangia piana appoggia su un tubo Ø {d:.0f} mm: agli angoli resta una luce di {g:.2f} mm. "
+            "Spiana una piccola sede, oppure metti sotto la flangia una piastrina sagomata o un po' di stagno, "
+            "così il connettore non si storce stringendo le viti.", d=d_out, g=si["gap"]))
+    elif lau.seat == "saddle":
+        st.info(_T("**Adattatore a sella**: piastrina {a:.1f} × {a:.1f} mm, piana sopra e curva sotto sul tubo Ø {d:.1f} mm; "
+                   "spessore {c:.1f} mm al centro e {e:.2f} mm ai bordi, foro centrale Ø {p:.1f} mm e 4 fori Ø {h:.1f} mm "
+                   "per le viti. Fallo in metallo (alluminio o ottone): fa da conduttore esterno attorno al PTFE. "
+                   "Il pin arriva alla guida {x:.1f} mm più in basso: il tondino si salda come prima, dentro la guida.",
+                   a=lau.con.flange, d=d_out, c=si["saddle_centre"], e=si["saddle_edge"], p=lau.con.ptfe_diam,
+                   h=_probe.clear_hole(lau.con.screw), x=si["probe_extra"]))
+        sig = repr((lau.con, si["R_out"], lau.seat))
+        if S.get("coax_saddle_sig") != sig:
+            S.pop("coax_saddle_step", None), S.pop("coax_saddle_stl", None)
+        c1, c2 = st.columns(2, vertical_alignment="bottom")
+        if c1.button("🧊 Genera STEP e STL dell'adattatore", key="coax_saddle_gen"):
+            import tempfile
+            with st.spinner("OpenCascade…"):
+                try:
+                    tmp = Path(tempfile.mkdtemp())
+                    S["coax_saddle_step"] = cad.export_saddle(geo, tmp / "sella.step").read_bytes()
+                    S["coax_saddle_stl"] = cad.export_saddle(geo, tmp / "sella.stl", "stl").read_bytes()
+                    S["coax_saddle_sig"] = sig
+                except Exception:
+                    _diag.log_exc("saddle adapter STEP/STL")
+                    st.warning(i18n.tr("STEP/STL dell'adattatore non disponibili."))
+        if S.get("coax_saddle_step"):
+            nm = f"adattatore_sella_{lau.connector}_{d_out:.0f}mm"
+            c2.download_button("Scarica .stp", S["coax_saddle_step"], file_name=nm + ".stp", mime="model/step",
+                               key="coax_saddle_dl_step")
+            c2.download_button("Scarica .stl", S["coax_saddle_stl"], file_name=nm + ".stl", mime="model/stl",
+                               key="coax_saddle_dl_stl")
+    else:
+        bad = si["wall_left"] < _probe.FLAT_MIN_WALL
+        (st.warning if bad else st.info)(_T(
+            "**Zona spianata**: fresa o lima piana la parete sotto la flangia ({a:.1f} × {a:.1f} mm), {g:.2f} mm di "
+            "profondità al centro; sotto restano {w:.2f} mm di parete (minimo {m:g} mm).", a=lau.con.flange,
+            g=si["gap"], w=si["wall_left"], m=_probe.FLAT_MIN_WALL) + ("" if not bad else " " + i18n.tr(
+            "Parete troppo sottile: usa l'adattatore a sella o una lamiera più spessa.")))
+
+
 def _coax_3d_section(geo, lau):
     """The connector(s) mounted on the input guide in 3D, with the dimensions of the tab (Ivan, 5/12/2026)."""
     from feedlab import coax3d as _c3
@@ -2483,9 +2538,14 @@ def _coax_3d_section(geo, lau):
     except Exception:
         _diag.log_exc("3D view of the coaxial connector")
         st.info(i18n.tr("Vista 3D del connettore non disponibile."))
-    st.caption("Il tubo è sezionato per far vedere la sonda dentro la guida. La flangia appoggia sulla sede spianata; "
-               "il PTFE passa nel foro centrale fino alla parete interna; il tondino saldato al pin entra nella guida "
-               "della lunghezza calcolata. Ruota la vista con il mouse.")
+    st.caption({"shim": "Il tubo è sezionato per far vedere la sonda dentro la guida. La flangia tocca il tubo sulla "
+                        "generatrice centrale; il PTFE passa nel foro centrale fino alla parete interna; il tondino "
+                        "saldato al pin entra nella guida della lunghezza calcolata. Ruota la vista con il mouse.",
+                "saddle": "Il tubo è sezionato per far vedere la sonda dentro la guida. La flangia appoggia "
+                          "sull'adattatore a sella (in blu), che segue il tubo; viti più lunghe. Ruota la vista con il "
+                          "mouse.",
+                "flat": "Il tubo è sezionato per far vedere la sonda dentro la guida. La flangia appoggia sulla zona "
+                        "spianata della parete (in arancio). Ruota la vista con il mouse."}[lau.seat])
 
 
 with tabs[6], contextlib.suppress(_Skip):
@@ -2561,14 +2621,12 @@ with tabs[6], contextlib.suppress(_Skip):
                      ("Fori della flangia del connettore", _T("Ø {d:.2f} mm: la vite {s} passa", d=con.fix_hole, s=con.screw)),
                      *((_tap, ("… oppure passanti con dado", _nut[1])) if lau.fix == "tap" else
                        (_nut, ("… oppure filettati", _tap[1]))),
+                     ("Lunghezza delle viti", _T("{s} × {l} mm (almeno {n:.1f} mm)", s=con.screw,
+                                                  l=_probe.seat_info(lau)["screw_len"], n=_probe.seat_info(lau)["screw_need"])),
                      ("Pin centrale del connettore", f"Ø {con.pin_diam:.2f} mm"),
                      ("Frequenza massima del connettore", f"{con.f_max_ghz:g} GHz")]
             st.table({"Dato": [i18n.tr(a) for a, _ in hrows], "Valore": [b for _, b in hrows]})
-            ok_, gap_ = _probe.flat_spot_ok(lau)
-            (st.caption if ok_ else st.info)(_T(
-                "La flangia piana appoggia su un tubo Ø {d:.0f} mm: agli angoli resta una luce di {g:.2f} mm. "
-                "Spiana una piccola sede, oppure metti sotto la flangia una piastrina sagomata o un po' di stagno, "
-                "così il connettore non si storce stringendo le viti.", d=lau.guide_diam + 2 * lau.wall, g=gap_))
+            _coax_seat_section(geo, lau)
             st.markdown("**" + i18n.tr("Come si monta") + "**")
             st.markdown("\n".join(f"{i}. {i18n.tr(t_)}" for i, t_ in enumerate([
                 "Traccia sul tubo la quota della sonda (dalla base) e la generatrice del connettore; per due sonde la "

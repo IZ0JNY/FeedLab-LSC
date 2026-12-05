@@ -139,3 +139,45 @@ def test_fixing_holes_threaded_or_through(fix):
     from feedlab import drawing
     lines = drawing._fix_lines(lambda s: s, g.coax.con, g.coax_holes[0])
     assert ("preforo Ø 2.50" in lines[0]) == (fix == "tap") and ("Ø 3.4 mm, vite M3" in lines[0]) == (fix == "nut")
+
+
+def _build(seat, wall=None, fix="tap"):
+    geometry.COAX.update(connector="N", ports=1, flange=None, custom=None, fix=fix, seat=seat)
+    try:
+        return geometry.build("w2imu", 2.32, fD=0.4, **({"wall": wall} if wall else {}))
+    finally:
+        geometry.COAX.update(connector="auto", ports=1, fix="tap", seat="shim")
+
+
+def test_seat_saddle_and_flat_numbers():
+    """Ivan 5/12/2026: flat flange on the round tube. Saddle: 1.5 mm at the centre, + the sagitta at the edges,
+    longer screws; spot face: wall left = wall − sagitta, flagged when below 1 mm or cut through."""
+    for wall, ok in ((1.5, False), (2.5, False), (3.0, True)):
+        lau = probe.design(2.32, 98.2, "N", wall=wall, seat="flat")
+        si = probe.seat_info(lau)
+        assert si["wall_left"] == pytest.approx(wall - si["gap"])
+        assert (not any("zona spianata" in w for w in lau.warnings)) == ok
+    sh, sa = (probe.seat_info(probe.design(2.32, 98.2, "N", wall=2.5, seat=s, fix="nut")) for s in ("shim", "saddle"))
+    assert sa["saddle_centre"] == 1.5 and sa["saddle_edge"] == pytest.approx(1.5 + sa["gap"])
+    assert sa["flange_x"] == pytest.approx(sa["R_out"] + 1.5) and sa["screw_need"] == pytest.approx(sh["screw_need"] + 1.5)
+    assert sa["screw_len"] >= sa["screw_need"] and sa["probe_extra"] == 1.5
+
+
+def test_seat_in_3d_step_and_pdf():
+    from feedlab import cad, drawing
+    g = _build("saddle", fix="nut")
+    s = cad.saddle_solid(g).val()
+    assert s.isValid() and s.BoundingBox().xlen == pytest.approx(25.4, abs=0.01)
+    names = {t.name for t in coax3d.figure(g.coax, g.coax_holes).data}
+    assert "Adattatore a sella" in names
+    assert "Adattatore a sella" in drawing._seat_lines(lambda x: x, g.coax)[0]
+    flat, shim = _build("flat", wall=3.0), _build("shim", wall=3.0)
+    v_flat, v_shim = cad.solid(flat).val().Volume(), cad.solid(shim).val().Volume()
+    assert v_flat < v_shim - 50                                          # the spot face takes material away
+    tube = next(t for t in coax3d.figure(flat.coax, flat.coax_holes).data if t.name.startswith("Guida"))
+    import numpy as np
+    x, y, z = np.asarray(tube.x), np.asarray(tube.y), np.asarray(tube.z)
+    hz, hf = flat.coax_holes[0]["z"], flat.coax.con.flange / 2 - 1
+    win = (np.abs(z - hz) < hf) & (np.abs(y) < hf) & (x > flat.coax.guide_diam / 2 + 0.1)
+    assert win.sum() > 20 and np.allclose(x[win], probe.seat_info(flat.coax)["flange_x"])   # flat outer surface
+    assert "Zona spianata" in drawing._seat_lines(lambda x: x, flat.coax)[0]

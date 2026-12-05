@@ -403,7 +403,7 @@ COLLAR = {"diam": None, "length": 25.0, "z0": 3.0}    # set COLLAR["diam"] = 40 
 MOUNT = {"wg": None, "system": "metric", "pol": "V", "plate_screw": None, "plate_t": None}
 # FeedLab LSC: coaxial input (N or SMA probe on the wall of the input guide, backshort at z = 0). connector None =
 # no coaxial input (a bare horn, as FeedLab). ports: 1 = one linear probe, 2 = two orthogonal probes
-COAX = {"connector": "auto", "ports": 1, "flange": None, "custom": None, "fix": "tap"}
+COAX = {"connector": "auto", "ports": 1, "flange": None, "custom": None, "fix": "tap", "seat": "shim"}
 # base of the feed: "round" (disc) or "square" = same size as the square flange of BASE["wg"] (WR-90, WR-75, WR-42…)
 BASE = {"shape": "round", "wg": None, "thickness": None}     # thickness None = automatic
 
@@ -458,7 +458,7 @@ def _finish(kind, f, params, profile, t, extra_polys=None, notes=None, design=No
         con = None if COAX["connector"] == "auto" else COAX["connector"]
         launcher = _probe.design(f, 2 * profile[0][1], con, int(COAX.get("ports") or 1), wall=t,
                                  flange=COAX.get("flange"), custom=COAX.get("custom"),
-                                 fix=COAX.get("fix") or "tap")
+                                 fix=COAX.get("fix") or "tap", seat=COAX.get("seat") or "shim")
         fl_t = max(1.0, float(t_user)) if t_user else backshort_default(f)
         r0 = profile[0][1]
         z_first = profile[1][0] if abs(profile[1][1] - r0) < 1e-9 else 0.0

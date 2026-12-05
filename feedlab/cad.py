@@ -87,8 +87,14 @@ def coax_holes(geo, body):
     cq = _cq()
     t = float(geo.params.get("wall", 1.0))
     reach = geo.r_input + t + 5.0
+    from .probe import seat_info
+    si = seat_info(geo.coax) if getattr(geo, "coax", None) is not None else {}
     for h in holes:
         cut = cq.Workplane("YZ").center(0.0, h["z"]).circle(h["centre_diam"] / 2).extrude(reach)
+        if h.get("seat") == "flat" and si:            # spot face: the wall milled flat under the flange
+            a = h.get("flange_side", 0.0) + 0.6
+            cut = cut.union(cq.Workplane("YZ", origin=(si["flange_x"], 0, 0)).center(0.0, h["z"]).rect(a, a)
+                            .extrude(si["R_out"] - si["flange_x"] + 1.0))
         for u, v in h["fix"]:
             cut = cut.union(cq.Workplane("YZ").center(u, h["z"] + v).circle(h.get("drill", h["tap_drill"]) / 2).extrude(reach))
         body = body.cut(cut.rotate((0, 0, 0), (0, 0, 1), h["angle_deg"]))
@@ -168,6 +174,40 @@ def rect_flange_holes(geo: RectHornGeometry) -> list[tuple[float, float, float, 
                 for a_ in (45, 135, 225, 315)]
     c, s_ = math.cos(math.radians(rot)), math.sin(math.radians(rot))
     return [(x * c - y * s_, x * s_ + y * c, d, k) for x, y, d, k in pts]
+
+
+def saddle_solid(geo):
+    """Saddle adapter between the round input tube and the flat connector flange (Ivan, 5/12/2026): square as the
+    flange, flat on top, bottom on the outer radius of the tube, centre hole for the PTFE and the 4 clearance holes
+    of the screws. Local axes: z = connector axis (top face at z = SADDLE_MIN above the top of the tube), y = feed
+    axis, tube surface z = sqrt(R² − x²) − R. Metal (aluminium/brass): it carries the outer conductor."""
+    from .probe import SCREW_DRILLS, seat_info
+    cq = _cq()
+    lau = geo.coax
+    con = lau.con
+    si = seat_info(lau)
+    R, a = si["R_out"], con.flange
+    top = si["saddle_centre"]
+    body = cq.Workplane("XY").workplane(offset=-si["gap"] - 0.2).rect(a, a).extrude(top + si["gap"] + 0.2)
+    tube = cq.Workplane("XZ").center(0, -R).circle(R).extrude(a, both=True)
+    body = body.cut(tube)
+    body = body.cut(cq.Workplane("XY").workplane(offset=-R).circle(con.ptfe_diam / 2).extrude(R + top + 1))
+    clear = SCREW_DRILLS.get(con.screw, (3.4, 2.5))[0]
+    b = con.spacing / 2
+    for x, y in ((-b, -b), (b, -b), (b, b), (-b, b)):
+        body = body.cut(cq.Workplane("XY").workplane(offset=-R).center(x, y).circle(clear / 2).extrude(R + top + 1))
+    return body
+
+
+def export_saddle(geo, path: str | Path, fmt: str = "step") -> Path:
+    cq = _cq()
+    path = Path(path)
+    s = saddle_solid(geo)
+    if fmt == "stl":
+        cq.exporters.export(s, str(path), tolerance=0.02, angularTolerance=0.1)
+    else:
+        cq.exporters.export(s, str(path))
+    return path
 
 
 def export_step(geo, path: str | Path) -> Path:

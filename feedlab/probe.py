@@ -112,6 +112,12 @@ def flange_of(connector: str, variant: str | None = None, custom: dict | None = 
 SCREW_D = {"M2": 2.0, "M2.5": 2.5, "M3": 3.0, "M4": 4.0, "4-40 UNC": 2.845, "2-56 UNC": 2.184}
 SCREW_PITCH = {"M2": 0.4, "M2.5": 0.45, "M3": 0.5, "M4": 0.7, "4-40 UNC": 25.4 / 40, "2-56 UNC": 25.4 / 56}
 FIX_MODES = ("tap", "nut")                 # threaded holes in the wall, or through holes with screw and nut
+# how the flat flange sits on the round tube (Ivan, 5/12/2026): shim/file by hand, saddle adapter, flattened wall
+SEATS = ("shim", "saddle", "flat")
+SADDLE_MIN = 1.5                           # saddle adapter: thickness at its thinnest line (centre), mm
+FLAT_MIN_WALL = 1.0                        # flattened wall: at least this much wall left under the flange, mm
+FLANGE_T = {"N": 2.0, "SMA": 1.3}          # flange thickness of the panel jacks (for the screw length)
+SCREW_LENGTHS = (4, 5, 6, 8, 10, 12, 14, 16, 20, 25, 30)
 
 
 def clear_hole(screw: str, fl_hole: float | None = None) -> float:
@@ -139,7 +145,7 @@ def screw_check(fl: Flange, wall: float | None = None) -> list[str]:
     if std and abs(fl.tap_drill - std[1]) > 0.2:
         out.append(f"preforo Ø {fl.tap_drill:g} mm non adatto alla vite {fl.screw} (serve Ø {std[1]:g} mm)")
     if wall and SCREW_PITCH.get(fl.screw) and wall / SCREW_PITCH[fl.screw] < 3:
-        out.append(f"parete da {wall:g} mm: solo {wall / SCREW_PITCH[fl.screw]:.1f} filetti della {fl.screw}, "
+        out.append(f"parete da {wall:.2f} mm: solo {wall / SCREW_PITCH[fl.screw]:.1f} filetti della {fl.screw}, "
                    "meglio fori passanti con dado")
     return out
 
@@ -181,6 +187,7 @@ class Launcher:
     flange: str = ""                      # flange variant (FLANGES key or CUSTOM), "" = the default one
     custom: dict = field(default_factory=dict)
     fix: str = "tap"                      # fixing holes: "tap" (threaded in the wall) or "nut" (through + nut)
+    seat: str = "shim"                    # flange on the tube: "shim" (by hand), "saddle" (adapter), "flat" (spot face)
 
     @property
     def con(self) -> Connector:
@@ -210,7 +217,8 @@ def guide_wavelength(f_ghz: float, diam: float) -> float:
 
 def design(f_ghz: float, guide_diam: float, connector: str | None = None, ports: int = 1,
            wall: float = 1.5, probe_len: float | None = None, probe_diam: float | None = None,
-           flange: str | None = None, custom: dict | None = None, fix: str = "tap") -> Launcher:
+           flange: str | None = None, custom: dict | None = None, fix: str = "tap",
+           seat: str = "shim") -> Launcher:
     connector = connector or default_connector(f_ghz)
     if connector not in CONNECTORS:
         raise ValueError(f"unknown connector {connector}")
@@ -238,12 +246,24 @@ def design(f_ghz: float, guide_diam: float, connector: str | None = None, ports:
     ptfe = float((custom or {}).get("ptfe_diam") or con.ptfe_diam) if flange == CUSTOM else con.ptfe_diam
     warns += flange_check(fl, ptfe)
     fix = fix if fix in FIX_MODES else "tap"
-    warns += [w for w in screw_check(fl, wall) if fix == "tap" or "filetti" not in w]
+    seat = seat if seat in SEATS else "shim"
+    sg = _seat(guide_diam / 2 + wall, fl.flange, wall, seat)
+    if seat == "flat" and sg["wall_left"] <= 0:
+        warns.append(f"zona spianata: la parete da {wall:g} mm è più sottile della freccia di {sg['gap']:.2f} mm, "
+                     "la spianatura la bucherebbe: usa l'adattatore a sella")
+    elif seat == "flat" and sg["wall_left"] < FLAT_MIN_WALL:
+        warns.append(f"zona spianata: sotto la flangia restano {sg['wall_left']:.2f} mm di parete (ne servono almeno "
+                     f"{FLAT_MIN_WALL:g} mm): usa l'adattatore a sella o una parete più spessa")
+    # threads in the wall along a screw: with the spot face, from the flat plane down to the inner surface
+    b, r_in = fl.spacing / 2, guide_diam / 2
+    w_screw = sg["flange_x"] - math.sqrt(max(r_in * r_in - b * b, 0.0)) if seat == "flat" else wall
+    warns += [w for w in screw_check(fl, max(w_screw, 0.0) or None)
+              if fix == "tap" or "filetti" not in w]
     if flange == CUSTOM and (custom or {}).get("pin_diam") and float(custom["pin_diam"]) >= ptfe:
         warns.append("pin più grosso del foro centrale: controlla le quote del connettore")
     return Launcher(f_ghz, guide_diam, connector, ports, lam, lg, zs, pl,
                     probe_diam if probe_diam is not None else rod, zs[-1] + lg / 2, wall, warns,
-                    flange or "", dict(custom or {}) if flange == CUSTOM else {}, fix)
+                    flange or "", dict(custom or {}) if flange == CUSTOM else {}, fix, seat)
 
 
 def guide_diam_of(geo) -> float:
@@ -287,9 +307,41 @@ def holes(launcher: Launcher, z0: float = 0.0) -> list[dict]:
         clear = clear_hole(con.screw)
         out.append({"z": z0 + z, "angle_deg": 90.0 * k, "centre_diam": con.ptfe_diam, "fix_diam": con.fix_hole,
                     "tap_drill": con.tap_drill, "clear_diam": clear, "screw": con.screw, "fix_mode": launcher.fix,
-                    "drill": con.tap_drill if launcher.fix == "tap" else clear,
+                    "drill": con.tap_drill if launcher.fix == "tap" else clear, "seat": launcher.seat,
+                    "flange_side": con.flange,
                     "fix": [(-h, -h), (h, -h), (h, h), (-h, h)]})
     return out
+
+
+def _seat(R_out: float, flange: float, wall: float, seat: str) -> dict:
+    h = flange / 2
+    gap = R_out - math.sqrt(max(R_out * R_out - h * h, 0.0))
+    if seat == "saddle":
+        x = R_out + SADDLE_MIN                   # flat top of the adapter = inner face of the flange
+    elif seat == "flat":
+        x = R_out - gap                          # the wall is milled flat down to the corners of the flange
+    else:
+        x = R_out                                # flange touching the tube on its centre line
+    return {"R_out": R_out, "gap": gap, "flange_x": x, "wall_left": wall - gap if seat == "flat" else wall,
+            "saddle_centre": SADDLE_MIN, "saddle_edge": SADDLE_MIN + gap}
+
+
+def seat_info(launcher: Launcher) -> dict:
+    """Where the flange sits and what it needs: gap under the corners, flange inner face distance from the axis,
+    wall left by the spot face, saddle thickness (centre / edges), screw length (flange + saddle + wall + nut)."""
+    con = launcher.con
+    R_out = launcher.guide_diam / 2 + launcher.wall
+    sg = _seat(R_out, con.flange, launcher.wall, launcher.seat)
+    b = con.spacing / 2
+    R_in = launcher.guide_diam / 2
+    d = SCREW_D.get(con.screw, 3.0)
+    # along a screw: flange + (saddle or gap) + wall, down to the inner surface of the guide at that offset
+    grip = FLANGE_T.get(launcher.connector, 2.0) + sg["flange_x"] - math.sqrt(max(R_in * R_in - b * b, 0.0))
+    need = grip + (0.8 * d + 1.0 if launcher.fix == "nut" else 0.0)
+    sg["screw_len"] = next((L for L in SCREW_LENGTHS if L >= need), math.ceil(need))
+    sg["screw_need"] = need
+    sg["probe_extra"] = max(sg["flange_x"] - R_out, 0.0)  # pin has to reach the wall through the saddle
+    return sg
 
 
 def flat_spot_ok(launcher: Launcher) -> tuple[bool, float]:

@@ -327,6 +327,24 @@ def drawing_pdf(geo, path: str | Path, material: str = "Ottone CuZn39Pb3 / Al 60
     return path
 
 
+def _seat_lines(T, lau):
+    """How the flat flange sits on the tube: by hand, saddle adapter (STEP/STL apart) or spot face; screw length."""
+    from .probe import seat_info
+    si = seat_info(lau)
+    a = lau.con.flange
+    if lau.seat == "saddle":
+        first = T("Adattatore a sella (STEP/STL a parte): {a:.1f} × {a:.1f} mm, spessore {c:.1f} mm al centro e "
+                  "{e:.2f} mm ai bordi, raggio interno {r:.2f} mm, in metallo").format(
+            a=a, c=si["saddle_centre"], e=si["saddle_edge"], r=si["R_out"])
+    elif lau.seat == "flat":
+        first = T("Zona spianata sotto la flangia: {a:.1f} × {a:.1f} mm, profondità {g:.2f} mm al centro, "
+                  "parete restante {w:.2f} mm").format(a=a, g=si["gap"], w=si["wall_left"])
+    else:
+        first = T("Appoggio a mano: luce di {g:.2f} mm agli angoli della flangia (spiana una sede o spessora)").format(
+            g=si["gap"])
+    return [first, T("Viti: {s} × {l} mm").format(s=lau.con.screw, l=si["screw_len"])]
+
+
 def _fix_lines(T, con, h):
     """The 4 fixing holes as drilled (threaded or through with nut), the other way as an alternative."""
     tap = T("4 fori di fissaggio: interasse {s:.2f} mm, {sc} (preforo Ø {td:.2f} mm, poi maschio)").format(
@@ -392,6 +410,7 @@ def _coax_sheet(geo, title, material, sheet):
               T("Foro centrale: Ø {d:.1f} mm (passa il PTFE)").format(d=con.ptfe_diam),
               *(_fix_lines(T, con, holes[0]) if holes else []),
               T("Flangia del connettore: {f:.1f} × {f:.1f} mm").format(f=con.flange),
+              *_seat_lines(T, lau),
               T("Variante di flangia: {m}").format(m=T(_probe_flange_makers(lau))), "",
               T("Sonda: lunghezza {l:.1f} mm dalla parete interna, Ø {d:.1f} mm (da rifinire per il minimo S11)").format(
                   l=lau.probe_len, d=lau.probe_diam),

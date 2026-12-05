@@ -21,7 +21,7 @@ import plotly.graph_objects as go
 from .coax_drawing import BODY
 
 COL = {"tube": "#a5b4c4", "plate": "#7d8b99", "flange": "#c0c6cc", "body": "#d4af37", "ptfe": "#f5f5f0",
-       "pin": "#e8a33d", "rod": "#d9480f", "screw": "#495057", "nut": "#868e96"}
+       "pin": "#e8a33d", "rod": "#d9480f", "screw": "#495057", "nut": "#868e96", "saddle": "#5c7cfa", "flat": "#f59f00"}
 
 
 def _frame(axis):
@@ -60,23 +60,66 @@ def cylinder(p0, axis, r, length, n=36, r_in=0.0):
     return V, np.asarray(F)
 
 
-def tube_sector(z0, z1, r_in, r_out, th0, th1, n=60):
-    """Tube wall between the angles th0 → th1 (radians), closed at the cut faces: the tube cut open."""
+def tube_sector(z0, z1, r_in, r_out, th0, th1, n=60, flats=(), nz=2):
+    """Tube wall between the angles th0 → th1 (radians), closed at the cut faces: the tube cut open.
+    flats: (φ, zc, half, H) spot faces: inside the square |z − zc| ≤ half, |r sin(θ − φ)| ≤ half the outer surface
+    is the plane at distance H from the axis (the wall milled flat under a connector flange)."""
     th = np.linspace(th0, th1, n)
-    c, s_ = np.cos(th), np.sin(th)
-    V = []
-    for r, z in ((r_out, z0), (r_out, z1), (r_in, z0), (r_in, z1)):
-        V.append(np.stack([r * c, r * s_, np.full(n, z)], 1))
-    V = np.vstack(V)
+    zs = set(np.linspace(z0, z1, nz).tolist())
+    for _, zc, hf, _H in flats:
+        zs.update(np.linspace(zc - hf, zc + hf, 24).tolist())
+    zz = np.array(sorted(z for z in zs if z0 <= z <= z1))
+    m = len(zz)
+    TH, Z = np.meshgrid(th, zz, indexing="ij")              # n × m
+    R_o = np.full(TH.shape, float(r_out))
+    for phi, zc, hf, H in flats:
+        c = np.cos(TH - phi)
+        u = r_out * np.sin(TH - phi)
+        inside = (np.abs(Z - zc) <= hf + 1e-9) & (np.abs(u) <= hf + 1e-9) & (r_out * c > H)
+        R_o = np.where(inside, H / np.maximum(c, 1e-6), R_o)
+    def grid(R, ZZ):
+        return np.stack([R * np.cos(TH), R * np.sin(TH), ZZ], -1).reshape(-1, 3)
+    V = np.vstack([grid(R_o, Z), grid(np.full(TH.shape, float(r_in)), Z)])
+    N = n * m
+    idx = lambda i, j: i * m + j
     F = []
     for i in range(n - 1):
-        j = i + 1
-        for a_, b_ in ((0, n), (2 * n, 3 * n)):                          # outer, inner faces
-            F += [(a_ + i, a_ + j, b_ + j), (a_ + i, b_ + j, b_ + i)]
-        F += [(i, 2 * n + j, j), (i, 2 * n + i, 2 * n + j)]            # bottom
-        F += [(n + i, n + j, 3 * n + j), (n + i, 3 * n + j, 3 * n + i)]  # top
-    for k in (0, n - 1):                                                # cut faces
-        F += [(k, n + k, 3 * n + k), (k, 3 * n + k, 2 * n + k)]
+        for j in range(m - 1):
+            a, b, c_, d = idx(i, j), idx(i + 1, j), idx(i + 1, j + 1), idx(i, j + 1)
+            F += [(a, b, c_), (a, c_, d), (N + a, N + c_, N + b), (N + a, N + d, N + c_)]
+        for j in (0, m - 1):                                   # bottom and top rings
+            a, b = idx(i, j), idx(i + 1, j)
+            F += [(a, N + b, b), (a, N + a, N + b)]
+    for i in (0, n - 1):                                       # cut faces
+        for j in range(m - 1):
+            a, d = idx(i, j), idx(i, j + 1)
+            F += [(a, d, N + d), (a, N + d, N + a)]
+    return V, np.asarray(F)
+
+
+def saddle(c0, axis, side, R_out, top, half, n=24):
+    """Saddle adapter: square 2·half, flat at distance `top` from the axis, bottom on the tube (radius R_out)."""
+    a = np.asarray(axis, float)
+    sd = np.asarray(side, float)
+    tz = np.array([0.0, 0.0, 1.0])
+    us = np.linspace(-half, half, n)
+    U, W = np.meshgrid(us, us, indexing="ij")
+    bot = np.sqrt(np.maximum(R_out ** 2 - U ** 2, 0.0))
+    def pts(X):
+        return (np.asarray(c0, float) + X[..., None] * a + U[..., None] * sd + W[..., None] * tz).reshape(-1, 3)
+    V = np.vstack([pts(np.full(U.shape, float(top))), pts(bot)])
+    N = n * n
+    idx = lambda i, j: i * n + j
+    F = []
+    for i in range(n - 1):
+        for j in range(n - 1):
+            p, q, r, t = idx(i, j), idx(i + 1, j), idx(i + 1, j + 1), idx(i, j + 1)
+            F += [(p, q, r), (p, r, t), (N + p, N + r, N + q), (N + p, N + t, N + r)]
+    edges = [[idx(i, 0) for i in range(n)], [idx(n - 1, j) for j in range(n)],
+             [idx(i, n - 1) for i in range(n - 1, -1, -1)], [idx(0, j) for j in range(n - 1, -1, -1)]]
+    for e in edges:
+        for k in range(len(e) - 1):
+            F += [(e[k], N + e[k], N + e[k + 1]), (e[k], N + e[k + 1], e[k + 1])]
     return V, np.asarray(F)
 
 
@@ -129,9 +172,14 @@ def parts(launcher, holes, z_base: float = 0.0, z_top: float | None = None, expl
     Ro = R + w
     bd, bl, ft, _ = BODY.get(launcher.connector, BODY["N"])
     z_top = z_top if z_top is not None else max(h["z"] for h in holes) + max(con.flange, 0.15 * launcher.lam_g)
+    from .probe import seat_info
+    si = seat_info(launcher)
     out = []
+    flats = [(math.radians(h["angle_deg"]), h["z"], con.flange / 2, si["flange_x"]) for h in holes] \
+        if launcher.seat == "flat" else []
     # input tube cut open on the side of the viewer (−y, between −170° and −10°) so the probes inside show
-    V, F = tube_sector(z_base, z_top, R, Ro, math.radians(-10), math.radians(190), n=90)
+    V, F = tube_sector(z_base, z_top, R, Ro, math.radians(-25), math.radians(190), n=170 if flats else 100,
+                       flats=flats)
     out.append(_mesh(V, F, COL["tube"], tr("Guida d'ingresso (tubo, sezionato)"), opacity=0.55))
     zp = min(h["z"] for h in holes) - launcher.probe_z[0]                # inner face of the backshort
     V, F = cylinder((0, 0, z_base), (0, 0, 1), Ro, max(zp - z_base, 0.8), n=90)
@@ -144,8 +192,14 @@ def parts(launcher, holes, z_base: float = 0.0, z_top: float | None = None, expl
         tz = np.array([0.0, 0.0, 1.0])
         side = np.cross(tz, ax_)
         c0 = np.array([0.0, 0.0, h["z"]])
-        seat = math.sqrt(max(Ro * Ro - (con.flange / 2) ** 2, 0.0))        # flange on the flat seat (spot face)
+        seat = si["flange_x"]                    # inner face of the flange: on the tube, the saddle or the spot face
         ex = exploded
+        if launcher.seat == "flat":                 # the milled face, shown in colour
+            V, F = box(c0 + ax_ * (seat - 0.05), ax_, con.flange, 0.1)
+            out.append(_mesh(V, F, COL["flat"], tr("Zona spianata"), group="fz", show=first))
+        if launcher.seat == "saddle":
+            V, F = saddle(c0 + ax_ * 0.5 * ex, ax_, side, Ro, seat, con.flange / 2)
+            out.append(_mesh(V, F, COL["saddle"], tr("Adattatore a sella"), group="sa", show=first))
         sh = c0 + ax_ * (seat + ex)
         show = first
         g = lambda k: f"{k}"
