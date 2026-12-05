@@ -936,7 +936,8 @@ with st.sidebar:
                           **(S.get("mount_cfg") or {}))
     # FeedLab LSC: coaxial probe input, chosen in the «Ingresso coassiale» tab (connector N/SMA, 1 or 2 probes)
     if S.get("coax_flange") == "custom":
-        S["coax_custom"] = {k: S[f"coax_cu_{k}"] for k in ("flange", "spacing", "fix_hole", "tap_drill", "screw")
+        from feedlab.probe import CUSTOM_KEYS as _ck
+        S["coax_custom"] = {k: S[f"coax_cu_{k}"] for k in _ck
                             if S.get(f"coax_cu_{k}") is not None} or S.get("coax_custom")
     else:
         S["coax_custom"] = None
@@ -2372,6 +2373,122 @@ def _rx_chain_section(geo, lau):
                c=_rxc.gt_cost_of_loss_db(0.1, t_ant, t_rx), ta=t_ant, src=src, tr=t_rx, nf=sc_d["nf_db"]))
 
 
+_DS_TYPES = ["pdf", "png", "jpg", "jpeg", "bmp", "tif", "tiff", "webp"]
+_CU_LIMITS = {"flange": (5.0, 60.0), "spacing": (3.0, 55.0), "fix_hole": (1.0, 8.0), "tap_drill": (0.8, 7.0),
+              "ptfe_diam": (1.0, 14.0), "pin_diam": (0.3, 6.0)}
+_CU_NAMES = {"flange": "A · Lato flangia", "spacing": "B · Interasse fori", "fix_hole": "C · Ø fori di fissaggio",
+             "ptfe_diam": "D · Ø foro centrale (PTFE)", "pin_diam": "E · Ø pin", "screw": "F · Vite"}
+
+
+def _cu_screw_changed():
+    """A new screw: its usual tap drill (and clearance hole) in the fields, still editable."""
+    from feedlab import probe as _probe
+    d = _probe.SCREW_DRILLS.get(S.get("coax_cu_screw"))
+    if d:
+        S["coax_cu_tap_drill"] = d[1]
+
+
+def _cu_apply_datasheet():
+    """«Usa questi valori»: the dimensions read from the datasheet go into the fields (the user can still change them)."""
+    from feedlab import probe as _probe
+    for k, f in (S.get("coax_ds_found") or {}).items():
+        if k == "screw":
+            if f["value"] in _probe.SCREWS:
+                S["coax_cu_screw"] = f["value"]
+                S["coax_cu_tap_drill"] = _probe.SCREW_DRILLS[f["value"]][1]
+        else:
+            lo, hi = _CU_LIMITS[k]
+            S[f"coax_cu_{k}"] = round(min(max(float(f["value"]), lo), hi), 2)
+    S["coax_ds_applied"] = S.get("coax_ds_sig")
+
+
+def _coax_custom_section(lau):
+    """«Altra»: the dimensions of the user's connector, typed or read from its datasheet, with the sketch A-F."""
+    from feedlab import coax_drawing as _cd
+    from feedlab import datasheet as _ds
+    from feedlab import probe as _probe
+    if S.get("coax_cu_for") != lau.connector:          # N ↔ SMA: start from the typical values of that connector
+        _c, _f = _probe.CONNECTORS[lau.connector], _probe.flange_of(lau.connector)
+        for k_, v_ in (("flange", _f.flange), ("spacing", _f.spacing), ("fix_hole", _f.fix_hole),
+                       ("tap_drill", _f.tap_drill), ("screw", _f.screw), ("ptfe_diam", _c.ptfe_diam),
+                       ("pin_diam", _c.pin_diam)):
+            S[f"coax_cu_{k_}"] = v_ if S.get("coax_cu_for") or S.get(f"coax_cu_{k_}") is None else S[f"coax_cu_{k_}"]
+        S["coax_cu_for"] = lau.connector
+    st.markdown("**" + i18n.tr("Quote del tuo connettore") + "**")
+    up = st.file_uploader("Carica il datasheet o il disegno meccanico del connettore (PDF o immagine)", type=_DS_TYPES,
+                          key="coax_ds", help="FeedLab legge le quote dal testo del PDF; per un disegno scansionato o una "
+                                               "foto usa il riconoscimento del testo (OCR), senza internet. Controlla "
+                                               "sempre i valori ricavati: i campi restano modificabili.")
+    if up is not None:
+        sig = (up.name, up.size, lau.connector)
+        if S.get("coax_ds_sig") != sig:
+            with st.spinner(i18n.tr("Lettura del datasheet…")):
+                try:
+                    found, method, _txt = _ds.read(up.getvalue(), up.name, lau.connector)
+                except Exception:
+                    _diag.log_exc("connector datasheet")
+                    found, method = {}, "none"
+            S["coax_ds_found"] = {k: {"value": f.value, "how": f.how, "sure": f.sure} for k, f in found.items()}
+            S["coax_ds_method"], S["coax_ds_sig"] = method, sig
+        found = S.get("coax_ds_found") or {}
+        method = S.get("coax_ds_method")
+        if method == "none" or not found:
+            st.warning(i18n.tr("Dal file non ho ricavato nessuna quota.") + " " + (i18n.tr(
+                "È un disegno senza testo: installa il riconoscimento del testo (OCR) o inserisci le quote a mano, "
+                "guardando il disegno qui sotto.") if not _ds.ocr_available() else i18n.tr(
+                "Inserisci le quote a mano, guardando il disegno qui sotto.")))
+        else:
+            st.caption(i18n.tr("Quote lette dal testo del PDF.") if method == "pdf" else
+                       i18n.tr("Quote lette con il riconoscimento del testo (OCR): controllale con cura."))
+            rows = []
+            for k in _ds.KEYS:
+                f = found.get(k)
+                v = "—" if f is None else (f["value"] if k == "screw" else f"{float(f['value']):.2f} mm")
+                how = i18n.tr("non trovata: inseriscila a mano") if f is None else \
+                    ("✅ " if f["sure"] else "⚠️ ") + i18n.tr(f["how"])
+                rows.append((i18n.tr(_CU_NAMES[k]), v, how))
+            st.table({i18n.tr("Quota"): [a for a, _, _ in rows], i18n.tr("Valore ricavato"): [b for _, b, _ in rows],
+                      i18n.tr("Come l'ho trovata"): [c for _, _, c in rows]})
+            for w_ in _ds.check({k: _ds.Found(f["value"], f["how"], f["sure"]) for k, f in found.items()}):
+                st.warning(i18n.tr(w_))
+            done = S.get("coax_ds_applied") == S.get("coax_ds_sig")
+            st.button("✔️ Usa questi valori nei campi" if not done else "✔️ Valori inseriti: rimetti quelli del datasheet",
+                      key="coax_ds_use", on_click=_cu_apply_datasheet, type="primary" if not done else "secondary")
+            st.caption("✅ quota scritta accanto alla sua parola sul disegno · ⚠️ ricavata dalla forma della flangia "
+                       "o dal campo tipico: verificala. Le quote non trovate restano quelle dei campi.")
+    q = st.columns(4)
+    q[0].number_input("A · Lato flangia (mm)", *_CU_LIMITS["flange"], step=0.1, key="coax_cu_flange")
+    q[1].number_input("B · Interasse fori (mm)", *_CU_LIMITS["spacing"], step=0.01, key="coax_cu_spacing")
+    q[2].number_input("C · Ø fori passanti (mm)", *_CU_LIMITS["fix_hole"], step=0.1, key="coax_cu_fix_hole")
+    q[3].number_input("D · Ø foro centrale (PTFE) (mm)", *_CU_LIMITS["ptfe_diam"], step=0.1, key="coax_cu_ptfe_diam")
+    q = st.columns(4)
+    q[0].number_input("E · Ø pin (mm)", *_CU_LIMITS["pin_diam"], step=0.01, key="coax_cu_pin_diam")
+    q[1].selectbox("F · Vite", list(_probe.SCREWS), key="coax_cu_screw", on_change=_cu_screw_changed)
+    q[2].number_input("Ø preforo per filettare (mm)", *_CU_LIMITS["tap_drill"], step=0.05, key="coax_cu_tap_drill")
+    _con = lau.con
+    st.image(_cd.png(lau.connector, _con, i18n.tr, probe_len=lau.probe_len, probe_diam=lau.probe_diam),
+             caption=i18n.tr("Le lettere sono quelle dei campi. Disegno in scala con le quote inserite; il corpo "
+                             "filettato serve solo a capire il montaggio."))
+
+
+def _coax_3d_section(geo, lau):
+    """The connector(s) mounted on the input guide in 3D, with the dimensions of the tab (Ivan, 5/12/2026)."""
+    from feedlab import coax3d as _c3
+    st.subheader("Il connettore montato sul feed (3D)")
+    k1, k2, _k3 = st.columns([1, 1, 3])
+    ex = k1.toggle("Vista esplosa", key="coax_3d_ex", help="connettore e viti fuori dal tubo, lungo il loro asse")
+    nuts = k2.toggle("Fori passanti con dado", key="coax_3d_nut", help="spento: fori filettati nella parete")
+    try:
+        fig = _c3.figure(lau, geo.coax_holes, 0.0, None, lau.con.flange * 1.2 if ex else 0.0, nuts, i18n.tr)
+        st.plotly_chart(fig, width="stretch", key="coax_3d_fig")
+    except Exception:
+        _diag.log_exc("3D view of the coaxial connector")
+        st.info(i18n.tr("Vista 3D del connettore non disponibile."))
+    st.caption("Il tubo è sezionato per far vedere la sonda dentro la guida. La flangia appoggia sulla sede spianata; "
+               "il PTFE passa nel foro centrale fino alla parete interna; il tondino saldato al pin entra nella guida "
+               "della lunghezza calcolata. Ruota la vista con il mouse.")
+
+
 with tabs[6], contextlib.suppress(_Skip):
     _need()
     st.header("🔌 Ingresso coassiale")
@@ -2402,16 +2519,7 @@ with tabs[6], contextlib.suppress(_Skip):
                  help="i connettori da pannello a 4 fori non hanno tutti la stessa flangia: scegli quella del "
                       "modello che compri, o inserisci le quote del suo datasheet")
         if S.get("coax_flange") == _probe.CUSTOM:
-            _d = _probe.flange_of(lau.connector)
-            for k_, v_ in (("flange", _d.flange), ("spacing", _d.spacing), ("fix_hole", _d.fix_hole),
-                           ("tap_drill", _d.tap_drill), ("screw", _d.screw)):
-                S.setdefault(f"coax_cu_{k_}", v_)
-            q = st.columns(5)
-            q[0].number_input("Lato flangia (mm)", 5.0, 60.0, step=0.1, key="coax_cu_flange")
-            q[1].number_input("Interasse fori (mm)", 3.0, 55.0, step=0.01, key="coax_cu_spacing")
-            q[2].number_input("Ø fori passanti (mm)", 1.0, 8.0, step=0.1, key="coax_cu_fix_hole")
-            q[3].number_input("Ø preforo per filettare (mm)", 0.8, 7.0, step=0.05, key="coax_cu_tap_drill")
-            q[4].selectbox("Vite", ["M2", "M2.5", "M3", "M4", "4-40 UNC", "2-56 UNC"], key="coax_cu_screw")
+            _coax_custom_section(lau)
     if lau is None:
         st.info(i18n.tr("Questo feed non ha l'ingresso coassiale."))
     else:
@@ -2475,6 +2583,7 @@ with tabs[6], contextlib.suppress(_Skip):
         if lau.ports == 2:
             st.info(i18n.tr("Polarizzazione circolare: le due sonde vanno a un ibrido 90° esterno (porte RHCP e LHCP); "
                             "i cavi tra sonde e ibrido devono avere la stessa lunghezza elettrica."))
+        _coax_3d_section(geo, lau)
         _rx_chain_section(geo, lau)
 
 # ---------------------------------------------------------------- credits

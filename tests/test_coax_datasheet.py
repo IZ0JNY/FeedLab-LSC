@@ -1,0 +1,107 @@
+"""Coaxial input (Ivan, 5/12/2026): the connector dimensions read from its datasheet or drawing (PDF text, OCR),
+the dimensioned sketch A-F for N and SMA, the user's PTFE and pin in the design, and the 3D view of the connector
+mounted on the feed."""
+import io
+
+import pytest
+
+from feedlab import coax3d, coax_drawing, datasheet as ds, geometry, probe
+
+TELE_N = "N straight jack, 4-hole flange\nDimensions in mm\n25,4\n18,25\n4x Ø3,3\nØ 7\nM3\nØ15,8 5/8-24UNEF"
+PASTERNACK_SMA = ("SMA Female 4 Hole Flange\nDIMENSIONS: INCHES [MM]\n.500 [12.70] SQ\n.340 [8.64]\n"
+                  "4X Ø.102 [2.59] THRU\nØ.161 [4.09] PTFE\nØ.050 [1.27] CONTACT\n1/4-36 UNS-2A")
+LABELLED_N = "25-371-2-B3 N female 4 hole flange\nFlange 17.5 x 17.5\nhole spacing 12.7\n4 x Ø 3.2\nPTFE Ø 6.5"
+
+
+def _v(found):
+    return {k: f.value for k, f in found.items()}
+
+
+def test_metric_drawing_numbers_only():
+    f = ds.extract(TELE_N, "N")
+    assert _v(f) == {"flange": 25.4, "spacing": 18.25, "fix_hole": 3.3, "ptfe_diam": 7.0, "screw": "M3"}
+    assert not f["flange"].sure and f["fix_hole"].sure and f["screw"].sure       # pair from the geometry: to check
+    assert ds.check(f) == []
+
+
+def test_inch_mm_drawing_keeps_the_mm():
+    f = _v(ds.extract(PASTERNACK_SMA, "SMA"))
+    assert f["flange"] == 12.7 and f["spacing"] == 8.64 and f["fix_hole"] == 2.59
+    assert f["ptfe_diam"] == 4.09 and f["pin_diam"] == 1.27
+
+
+def test_inch_only_drawing_is_converted():
+    f = _v(ds.extract("SMA flange jack DIMENSIONS ARE IN INCHES\n.500 SQ\n.340 TYP\nØ.102 4 PL\nPin Ø.036", "SMA"))
+    assert f["flange"] == pytest.approx(12.7) and f["spacing"] == pytest.approx(8.636)
+    assert f["fix_hole"] == pytest.approx(2.591) and f["pin_diam"] == pytest.approx(0.914)
+
+
+def test_words_next_to_the_numbers():
+    f = ds.extract(LABELLED_N, "N")
+    assert _v(f) == {"flange": 17.5, "spacing": 12.7, "fix_hole": 3.2, "ptfe_diam": 6.5, "screw": "M3"}
+    assert all(f[k].sure for k in ("flange", "spacing", "fix_hole", "ptfe_diam"))
+
+
+def test_nothing_is_invented():
+    assert ds.extract("Telegärtner J01021A0202 N jack, see drawing", "N") == {}
+
+
+def test_ocr_reads_diameter_as_zero():
+    assert ds._ocr_fix("4x 03,3  07,0 PTFE 0,5") == "4x Ø3,3  Ø7,0 PTFE 0,5"
+
+
+def _pdf(lines, path):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    fig, ax = plt.subplots(figsize=(6, 4))
+    ax.axis("off")
+    for k, t in enumerate(lines):
+        ax.text(0.05 + 0.5 * (k % 2), 0.85 - 0.25 * (k // 2), t, fontsize=18)
+    fig.savefig(path)
+    plt.close(fig)
+    return path.read_bytes()
+
+
+def test_pdf_text_layer(tmp_path):
+    data = _pdf(["Flange 17.5", "hole spacing 12.7", "4 x Ø 3.2", "PTFE Ø 6.5", "M3"], tmp_path / "d.pdf")
+    found, method, _ = ds.read(data, "d.pdf", "N")
+    assert method == "pdf" and _v(found)["flange"] == 17.5 and _v(found)["fix_hole"] == 3.2
+
+
+@pytest.mark.skipif(not ds.ocr_available(), reason="RapidOCR not installed")
+def test_picture_with_ocr(tmp_path):
+    data = _pdf(["25,4 SQ", "18,25", "4x Ø3,3", "Ø7,0 PTFE", "M3", "Ø3,04"], tmp_path / "d.png")
+    found, method, _ = ds.read(data, "d.png", "N")
+    f = _v(found)
+    assert method == "ocr" and f["flange"] == 25.4 and f["spacing"] == 18.25 and f["fix_hole"] == 3.3
+    assert f["ptfe_diam"] == 7.0 and f["screw"] == "M3"
+
+
+def test_custom_ptfe_and_pin_go_into_the_design():
+    cu = {"flange": 20.0, "spacing": 14.0, "fix_hole": 3.0, "tap_drill": 2.5, "screw": "M3", "ptfe_diam": 6.0,
+          "pin_diam": 2.0}
+    lau = probe.design(2.32, 98.0, "N", flange=probe.CUSTOM, custom=cu)
+    assert (lau.con.ptfe_diam, lau.con.pin_diam, lau.con.spacing) == (6.0, 2.0, 14.0)
+    assert probe.holes(lau)[0]["centre_diam"] == 6.0
+    bad = probe.design(2.32, 98.0, "N", flange=probe.CUSTOM, custom={**cu, "pin_diam": 6.5})
+    assert any("pin più grosso" in w for w in bad.warnings)
+    assert probe.design(2.32, 98.0, "N").con.ptfe_diam == 7.0                  # listed flange: the standard N
+
+
+@pytest.mark.parametrize("con", ["N", "SMA"])
+def test_sketch_and_3d(con):
+    png = coax_drawing.png(con, probe.CONNECTORS[con])
+    assert png[:4] == b"\x89PNG" and len(png) > 20000
+    geometry.COAX.update(connector=con, ports=2, flange=None, custom=None)
+    try:
+        g = geometry.build("w2imu", 2.32 if con == "N" else 5.76, fD=0.4)
+    finally:
+        geometry.COAX.update(connector="auto", ports=1)
+    for ex, nuts in ((0.0, False), (20.0, True)):
+        fig = coax3d.figure(g.coax, g.coax_holes, 0.0, None, ex, nuts)
+        names = {t.name for t in fig.data}
+        assert {"Flangia del connettore", "Sonda (tondino saldato al pin)", "Piastra di fondo (backshort)"} <= names
+        assert ("Dadi (all'interno della guida)" in names) == nuts
+        rod = next(t for t in fig.data if t.name.startswith("Sonda"))
+        assert min(rod.x) == pytest.approx(g.coax.guide_diam / 2 - g.coax.probe_len + ex, abs=0.01)

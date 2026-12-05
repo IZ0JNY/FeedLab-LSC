@@ -90,14 +90,20 @@ FLANGES = {
                            "https://pasternack.com/images/ProductPDF/PE4111.pdf")},
 }
 CUSTOM = "custom"                          # flange measured by the user on his connector / datasheet
+FLANGE_KEYS = ("flange", "spacing", "fix_hole", "tap_drill", "screw")
+CUSTOM_KEYS = FLANGE_KEYS + ("ptfe_diam", "pin_diam")   # + centre hole (PTFE) and pin of the user's connector
+SCREWS = ("M2", "M2.5", "M3", "M4", "4-40 UNC", "2-56 UNC")
+# usual drills for each screw: (clearance hole Ø, tap drill Ø), mm (ISO 273 medium; #33/#43 and #44/#50 for UNC)
+SCREW_DRILLS = {"M2": (2.4, 1.6), "M2.5": (2.9, 2.05), "M3": (3.4, 2.5), "M4": (4.5, 3.3),
+                "4-40 UNC": (2.9, 2.26), "2-56 UNC": (2.3, 1.85)}
 
 
 def flange_of(connector: str, variant: str | None = None, custom: dict | None = None) -> Flange:
     """The flange of a connector: a listed variant, the user's own measures (variant 'custom'), or the default."""
     if variant == CUSTOM and custom:
         base = next(iter(FLANGES[connector].values()))
-        c = {k: custom[k] for k in ("flange", "spacing", "fix_hole", "tap_drill", "screw") if custom.get(k)}
-        return Flange(**{**{k: getattr(base, k) for k in ("flange", "spacing", "fix_hole", "tap_drill", "screw")},
+        c = {k: custom[k] for k in FLANGE_KEYS if custom.get(k)}
+        return Flange(**{**{k: getattr(base, k) for k in FLANGE_KEYS},
                          **c}, makers="misure dell'utente")
     v = FLANGES[connector]
     return v.get(variant or "", next(iter(v.values())))
@@ -145,8 +151,12 @@ class Launcher:
         """The connector with the flange variant chosen (holes, screws)."""
         import dataclasses
         fl = flange_of(self.connector, self.flange, self.custom)
-        return dataclasses.replace(CONNECTORS[self.connector], flange=fl.flange, spacing=fl.spacing,
-                                   fix_hole=fl.fix_hole, tap_drill=fl.tap_drill, screw=fl.screw)
+        base = CONNECTORS[self.connector]
+        own = self.custom if self.flange == CUSTOM else {}
+        return dataclasses.replace(base, flange=fl.flange, spacing=fl.spacing,
+                                   fix_hole=fl.fix_hole, tap_drill=fl.tap_drill, screw=fl.screw,
+                                   ptfe_diam=float(own.get("ptfe_diam") or base.ptfe_diam),
+                                   pin_diam=float(own.get("pin_diam") or base.pin_diam))
 
     @property
     def sheet_length(self) -> float:
@@ -189,7 +199,10 @@ def design(f_ghz: float, guide_diam: float, connector: str | None = None, ports:
     if flange not in (None, "", CUSTOM) and flange not in FLANGES[connector]:
         flange = None                      # a variant of the other connector (N <-> SMA): its default
     fl = flange_of(connector, flange, custom)
-    warns += flange_check(fl, con.ptfe_diam)
+    ptfe = float((custom or {}).get("ptfe_diam") or con.ptfe_diam) if flange == CUSTOM else con.ptfe_diam
+    warns += flange_check(fl, ptfe)
+    if flange == CUSTOM and (custom or {}).get("pin_diam") and float(custom["pin_diam"]) >= ptfe:
+        warns.append("pin più grosso del foro centrale: controlla le quote del connettore")
     return Launcher(f_ghz, guide_diam, connector, ports, lam, lg, zs, pl,
                     probe_diam if probe_diam is not None else rod, zs[-1] + lg / 2, wall, warns,
                     flange or "", dict(custom or {}) if flange == CUSTOM else {})
