@@ -2495,7 +2495,9 @@ def _coax_seat_section(geo, lau):
     from feedlab import coax3d as _c3s
     from feedlab import probe as _probe
     si = _probe.seat_info(lau)
-    st.radio("Appoggio della flangia sul tubo", list(_probe.SEATS), key="coax_seat",
+    st.subheader("Appoggio della flangia sul tubo")
+    st.radio("Appoggio della flangia sul tubo", list(_probe.SEATS), key="coax_seat", horizontal=True,
+             label_visibility="collapsed",
              format_func=lambda k: {"shim": i18n.tr("a mano (lima o spessore)"), "saddle": i18n.tr("adattatore a sella"),
                                     "flat": i18n.tr("zona spianata sul feed")}[k],
              help="la flangia del connettore è piana, il tubo è tondo: agli angoli resta una luce. Vale per il modello "
@@ -2507,24 +2509,26 @@ def _coax_seat_section(geo, lau):
             "Spiana una piccola sede, oppure metti sotto la flangia una piastrina sagomata o un po' di stagno, "
             "così il connettore non si storce stringendo le viti.", d=d_out, g=si["gap"]))
     elif lau.seat == "saddle":
-        st.info(_T("**Adattatore a sella**: piastrina {a:.1f} × {a:.1f} mm, piana sopra e curva sotto sul tubo Ø {d:.1f} mm; "
+        left, right = st.columns([1, 1], gap="large")
+        with left:
+            try:
+                st.plotly_chart(_c3s.saddle_figure(geo, i18n.tr), width="stretch", key="coax_saddle_3d")
+                st.caption(i18n.tr("L'adattatore da solo (lo stesso pezzo dello STEP/STL): spessore al centro e ai "
+                                   "bordi, raggio della parte curva, foro centrale e fori delle viti. Ruotalo con il mouse."))
+            except Exception:
+                _diag.log_exc("3D of the saddle adapter")
+        right.info(_T("**Adattatore a sella**: piastrina {a:.1f} × {a:.1f} mm, piana sopra e curva sotto sul tubo Ø {d:.1f} mm; "
                    "spessore {c:.1f} mm al centro e {e:.2f} mm ai bordi, foro centrale Ø {p:.1f} mm e 4 fori Ø {h:.1f} mm "
                    "per le viti. In alluminio (CNC): fa da conduttore esterno attorno al PTFE. "
                    "Il pin arriva alla guida {x:.1f} mm più in basso: il tondino si salda come prima, dentro la guida.",
                    a=lau.con.flange, d=d_out, c=si["saddle_centre"], e=si["saddle_edge"], p=lau.con.ptfe_diam,
                    h=_probe.clear_hole(lau.con.screw), x=si["probe_extra"]))
-        try:
-            st.plotly_chart(_c3s.saddle_figure(geo, i18n.tr), width="stretch", key="coax_saddle_3d")
-            st.caption(i18n.tr("L'adattatore da solo (lo stesso pezzo dello STEP/STL): spessore al centro e ai bordi, "
-                               "raggio della parte curva, foro centrale e fori delle viti. Ruotalo con il mouse."))
-        except Exception:
-            _diag.log_exc("3D of the saddle adapter")
-        st.caption(i18n.tr("**Da fare in alluminio con la CNC** (6082 o 6061), dallo STEP: fa da conduttore esterno "
+        right.caption(i18n.tr("**Da fare in alluminio con la CNC** (6082 o 6061), dallo STEP: fa da conduttore esterno "
                            "attorno al PTFE e porta la massa dal connettore al feed."))
         sig = repr((lau.con, si["R_out"], lau.seat))
         if S.get("coax_saddle_sig") != sig:
             S.pop("coax_saddle_step", None), S.pop("coax_saddle_stl", None)
-        c1, c2 = st.columns(2, vertical_alignment="bottom")
+        c1, c2 = right.columns(2, vertical_alignment="bottom")
         if c1.button("🧊 Genera STEP e STL dell'adattatore", key="coax_saddle_gen"):
             import tempfile
             with st.spinner("OpenCascade…"):
@@ -2651,7 +2655,6 @@ with tabs[6], contextlib.suppress(_Skip):
                      ("Pin centrale del connettore", f"Ø {con.pin_diam:.2f} mm"),
                      ("Frequenza massima del connettore", f"{con.f_max_ghz:g} GHz")]
             st.table({"Dato": [i18n.tr(a) for a, _ in hrows], "Valore": [b for _, b in hrows]})
-            _coax_seat_section(geo, lau)
             st.markdown("**" + i18n.tr("Come si monta") + "**")
             st.markdown("\n".join(f"{i}. {i18n.tr(t_)}" for i, t_ in enumerate([
                 "Traccia sul tubo la quota della sonda (dalla base) e la generatrice del connettore; per due sonde la "
@@ -2675,6 +2678,7 @@ with tabs[6], contextlib.suppress(_Skip):
         if lau.ports == 2:
             st.info(i18n.tr("Polarizzazione circolare: le due sonde vanno a un ibrido 90° esterno (porte RHCP e LHCP); "
                             "i cavi tra sonde e ibrido devono avere la stessa lunghezza elettrica."))
+        _coax_seat_section(geo, lau)
         _coax_3d_section(geo, lau)
         _rx_chain_section(geo, lau)
 

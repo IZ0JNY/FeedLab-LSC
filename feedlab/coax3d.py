@@ -245,7 +245,7 @@ def figure(launcher, holes, z_base: float = 0.0, z_top: float | None = None, exp
     return fig
 
 
-def saddle_figure(geo, tr=lambda s: s, height: int = 340) -> go.Figure:
+def saddle_figure(geo, tr=lambda s: s, height: int = 380) -> go.Figure:
     """The saddle adapter alone (from the same solid as its STEP/STL), with its main dimensions (Ivan, 5/12/2026)."""
     from . import cad
     from .probe import SCREW_DRILLS, seat_info
@@ -256,6 +256,14 @@ def saddle_figure(geo, tr=lambda s: s, height: int = 340) -> go.Figure:
     V = np.array([(v.x, v.y, v.z) for v in vs])
     F = np.array(ts)
     fig = go.Figure(_mesh(V, F, COL["saddle"], tr("Adattatore a sella"), show=False))
+    # a piece of the tube under it (translucent), so that the curved side reads at once
+    R0, L0 = seat_info(lau)["R_out"], con.flange * 0.7
+    th = np.linspace(-1, 1, 41) * min(math.pi / 2, 0.8 * con.flange / R0)
+    yy = np.linspace(-L0, L0, 2)
+    TH, YY = np.meshgrid(th, yy, indexing="ij")
+    P = np.stack([R0 * np.sin(TH), YY, R0 * np.cos(TH) - R0], -1).reshape(-1, 3)
+    Ft = [(i * 2, i * 2 + 2, i * 2 + 3) for i in range(40)] + [(i * 2, i * 2 + 3, i * 2 + 1) for i in range(40)]
+    fig.add_trace(_mesh(P, np.array(Ft), COL["tube"], tr("Tubo del feed"), opacity=0.35, show=False))
     h, top, gap = con.flange / 2, si["saddle_centre"], si["gap"]
     clear = SCREW_DRILLS.get(con.screw, (3.4, 2.5))[0]
     notes = [((0, -h, top + 0.3), f"{top:.1f} mm"),
@@ -266,7 +274,7 @@ def saddle_figure(geo, tr=lambda s: s, height: int = 340) -> go.Figure:
              ((0, 0, -gap - 1.5), f"R {si['R_out']:.2f}")]
     fig.update_layout(height=height, margin=dict(l=0, r=0, t=0, b=0), showlegend=False,
                       scene=dict(aspectmode="data", xaxis=dict(visible=False), yaxis=dict(visible=False),
-                                 zaxis=dict(visible=False), camera=dict(eye=dict(x=1.5, y=-1.9, z=0.7)),
+                                 zaxis=dict(visible=False), camera=dict(eye=dict(x=0.45, y=-1.35, z=0.55)),
                                  annotations=[dict(x=p[0], y=p[1], z=p[2], text=t, showarrow=False,
                                                    font=dict(size=11, color="#c92a2a"), bgcolor="rgba(255,255,255,0.8)")
                                               for p, t in notes]))

@@ -166,6 +166,7 @@ ENTRIES = [
     ('i connettori da pannello a 4 fori non hanno tutti la stessa flangia: scegli quella del modello che compri, o inserisci le quote del suo datasheet', '4-hole panel connectors do not all have the same flange: choose the one of the model you buy, or enter the dimensions from its datasheet'),
     ('Altra: inserisco le quote del mio connettore', 'Other: I enter the dimensions of my connector'),
     # Coaxial input: datasheet of the connector, sketch A-F, 3D of the connector on the feed (5/12/2026)
+    ('Tubo del feed', 'Feed tube'),
     ("Con il modello 3D del feed ci sono anche lo STEP e l'STL dell'adattatore a sella del connettore (alluminio CNC).", 'With the 3D model of the feed come the STEP and STL of the saddle adapter of the connector (CNC aluminium).'),
     ('**Da fare in alluminio con la CNC** (6082 o 6061), dallo STEP: fa da conduttore esterno attorno al PTFE e porta la massa dal connettore al feed.', '**To be made in aluminium on a CNC** (6082 or 6061), from the STEP: it is the outer conductor around the PTFE and carries the ground from the connector to the feed.'),
     ("L'adattatore da solo (lo stesso pezzo dello STEP/STL): spessore al centro e ai bordi, raggio della parte curva, foro centrale e fori delle viti. Ruotalo con il mouse.", 'The adapter alone (the same part as the STEP/STL): thickness at the centre and at the edges, radius of the curved side, centre hole and screw holes. Rotate it with the mouse.'),
