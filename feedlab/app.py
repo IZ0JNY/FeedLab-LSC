@@ -944,7 +944,8 @@ with st.sidebar:
                           **(S.get("mount_cfg") or {}))
     # FeedLab LSC: coaxial probe input, chosen in the «Ingresso coassiale» tab (connector N/SMA, 1 or 2 probes)
     if S.get("coax_flange") == "custom":
-        S["coax_custom"] = {k: S[f"coax_cu_{k}"] for k in ("flange", "spacing", "fix_hole", "tap_drill", "screw")
+        from feedlab.probe import CUSTOM_KEYS as _ck
+        S["coax_custom"] = {k: S[f"coax_cu_{k}"] for k in _ck
                             if S.get(f"coax_cu_{k}") is not None} or S.get("coax_custom")
     else:
         S["coax_custom"] = None
@@ -952,7 +953,8 @@ with st.sidebar:
     if all(S.get(f"rxc_{k}") is not None for k in ("struts_n", "strut_w_mm", "strut_mat", "iso_db")):
         S["rx_chain"] = {k: S[f"rxc_{k}"] for k in ("struts_n", "strut_w_mm", "strut_mat", "iso_db")}
     geometry.COAX.update(connector=S.get("coax_con") or "auto", ports=int(S.get("coax_ports") or 1),
-                         flange=S.get("coax_flange"), custom=S.get("coax_custom"))
+                         flange=S.get("coax_flange"), custom=S.get("coax_custom"), fix=S.get("coax_fix") or "tap",
+                         seat=S.get("coax_seat") or "shim")
     # base of the feed: round disc or square like the waveguide flange (WR-90, WR-75, WR-42… have square flanges)
     from feedlab import flanges as _fl
     from feedlab.waveguide import suggest_rect_wg as _sug
@@ -1086,7 +1088,7 @@ def _project_snapshot():
     """Plain copy of what the project file needs (the build runs in a background thread)."""
     keys = ["f_ghz", "dish", "feed_kind", "material", "overrides", "wall", "base_t", "base_shape", "wr_wg", "mount_cfg",
             "mount_ui", "plate_rf", "fd_design", "ill_mode", "ill_taper", "ill_goal", "outer_mode", "outer_fillet",
-            "lab_scenario", "measurements", "coax_con", "coax_ports", "coax_flange", "coax_custom", "rx_chain"]
+            "lab_scenario", "measurements", "coax_con", "coax_ports", "coax_flange", "coax_custom", "coax_fix", "coax_seat", "rx_chain"]
     return {k: S.get(k) for k in keys}
 
 
@@ -2554,6 +2556,193 @@ def _rx_chain_section(geo, lau):
                c=_rxc.gt_cost_of_loss_db(0.1, t_ant, t_rx), ta=t_ant, src=src, tr=t_rx, nf=sc_d["nf_db"]))
 
 
+_DS_TYPES = ["pdf", "png", "jpg", "jpeg", "bmp", "tif", "tiff", "webp"]
+_CU_LIMITS = {"flange": (5.0, 60.0), "spacing": (3.0, 55.0), "fix_hole": (1.0, 8.0), "tap_drill": (0.8, 7.0),
+              "ptfe_diam": (1.0, 14.0), "pin_diam": (0.3, 6.0)}
+_CU_NAMES = {"flange": "A · Lato flangia", "spacing": "B · Interasse fori", "fix_hole": "C · Ø fori di fissaggio",
+             "ptfe_diam": "D · Ø foro centrale (PTFE)", "pin_diam": "E · Ø pin", "screw": "F · Vite"}
+
+
+def _cu_screw_changed():
+    """A new screw: its usual tap drill (and clearance hole) in the fields, still editable."""
+    from feedlab import probe as _probe
+    d = _probe.SCREW_DRILLS.get(S.get("coax_cu_screw"))
+    if d:
+        S["coax_cu_tap_drill"] = d[1]
+
+
+def _cu_apply_datasheet():
+    """«Usa questi valori»: the dimensions read from the datasheet go into the fields (the user can still change them)."""
+    from feedlab import probe as _probe
+    for k, f in (S.get("coax_ds_found") or {}).items():
+        if k == "screw":
+            if f["value"] in _probe.SCREWS:
+                S["coax_cu_screw"] = f["value"]
+                S["coax_cu_tap_drill"] = _probe.SCREW_DRILLS[f["value"]][1]
+        else:
+            lo, hi = _CU_LIMITS[k]
+            S[f"coax_cu_{k}"] = round(min(max(float(f["value"]), lo), hi), 2)
+    S["coax_ds_applied"] = S.get("coax_ds_sig")
+
+
+def _coax_custom_section(lau):
+    """«Altra»: the dimensions of the user's connector, typed or read from its datasheet, with the sketch A-F."""
+    from feedlab import coax_drawing as _cd
+    from feedlab import datasheet as _ds
+    from feedlab import probe as _probe
+    if S.get("coax_cu_for") != lau.connector:          # N ↔ SMA: start from the typical values of that connector
+        _c, _f = _probe.CONNECTORS[lau.connector], _probe.flange_of(lau.connector)
+        for k_, v_ in (("flange", _f.flange), ("spacing", _f.spacing), ("fix_hole", _f.fix_hole),
+                       ("tap_drill", _f.tap_drill), ("screw", _f.screw), ("ptfe_diam", _c.ptfe_diam),
+                       ("pin_diam", _c.pin_diam)):
+            S[f"coax_cu_{k_}"] = v_ if S.get("coax_cu_for") or S.get(f"coax_cu_{k_}") is None else S[f"coax_cu_{k_}"]
+        S["coax_cu_for"] = lau.connector
+    st.markdown("**" + i18n.tr("Quote del tuo connettore") + "**")
+    up = st.file_uploader("Carica il datasheet o il disegno meccanico del connettore (PDF o immagine)", type=_DS_TYPES,
+                          key="coax_ds", help="FeedLab legge le quote dal testo del PDF; per un disegno scansionato o una "
+                                               "foto usa il riconoscimento del testo (OCR), senza internet. Controlla "
+                                               "sempre i valori ricavati: i campi restano modificabili.")
+    if up is not None:
+        sig = (up.name, up.size, lau.connector)
+        if S.get("coax_ds_sig") != sig:
+            with st.spinner(i18n.tr("Lettura del datasheet…")):
+                try:
+                    found, method, _txt = _ds.read(up.getvalue(), up.name, lau.connector)
+                except Exception:
+                    _diag.log_exc("connector datasheet")
+                    found, method = {}, "none"
+            S["coax_ds_found"] = {k: {"value": f.value, "how": f.how, "sure": f.sure} for k, f in found.items()}
+            S["coax_ds_method"], S["coax_ds_sig"] = method, sig
+        found = S.get("coax_ds_found") or {}
+        method = S.get("coax_ds_method")
+        if method == "none" or not found:
+            st.warning(i18n.tr("Dal file non ho ricavato nessuna quota.") + " " + (i18n.tr(
+                "È un disegno senza testo: installa il riconoscimento del testo (OCR) o inserisci le quote a mano, "
+                "guardando il disegno qui sotto.") if not _ds.ocr_available() else i18n.tr(
+                "Inserisci le quote a mano, guardando il disegno qui sotto.")))
+        else:
+            st.caption(i18n.tr("Quote lette dal testo del PDF.") if method == "pdf" else
+                       i18n.tr("Quote lette con il riconoscimento del testo (OCR): controllale con cura."))
+            rows = []
+            for k in _ds.KEYS:
+                f = found.get(k)
+                v = "—" if f is None else (f["value"] if k == "screw" else f"{float(f['value']):.2f} mm")
+                how = i18n.tr("non trovata: inseriscila a mano") if f is None else \
+                    ("✅ " if f["sure"] else "⚠️ ") + i18n.tr(f["how"])
+                rows.append((i18n.tr(_CU_NAMES[k]), v, how))
+            st.table({i18n.tr("Quota"): [a for a, _, _ in rows], i18n.tr("Valore ricavato"): [b for _, b, _ in rows],
+                      i18n.tr("Come l'ho trovata"): [c for _, _, c in rows]})
+            for w_ in _ds.check({k: _ds.Found(f["value"], f["how"], f["sure"]) for k, f in found.items()}):
+                st.warning(i18n.tr(w_))
+            done = S.get("coax_ds_applied") == S.get("coax_ds_sig")
+            st.button("✔️ Usa questi valori nei campi" if not done else "✔️ Valori inseriti: rimetti quelli del datasheet",
+                      key="coax_ds_use", on_click=_cu_apply_datasheet, type="primary" if not done else "secondary")
+            st.caption("✅ quota scritta accanto alla sua parola sul disegno · ⚠️ ricavata dalla forma della flangia "
+                       "o dal campo tipico: verificala. Le quote non trovate restano quelle dei campi.")
+    q = st.columns(4)
+    q[0].number_input("A · Lato flangia (mm)", *_CU_LIMITS["flange"], step=0.1, key="coax_cu_flange")
+    q[1].number_input("B · Interasse fori (mm)", *_CU_LIMITS["spacing"], step=0.01, key="coax_cu_spacing")
+    q[2].number_input("C · Ø fori della flangia (mm)", *_CU_LIMITS["fix_hole"], step=0.05, key="coax_cu_fix_hole")
+    q[3].number_input("D · Ø foro centrale (PTFE) (mm)", *_CU_LIMITS["ptfe_diam"], step=0.1, key="coax_cu_ptfe_diam")
+    q = st.columns(4)
+    q[0].number_input("E · Ø pin (mm)", *_CU_LIMITS["pin_diam"], step=0.01, key="coax_cu_pin_diam")
+    q[1].selectbox("F · Vite", list(_probe.SCREWS), key="coax_cu_screw", on_change=_cu_screw_changed)
+    q[2].number_input("Ø preforo per filettare (mm)", *_CU_LIMITS["tap_drill"], step=0.05, key="coax_cu_tap_drill")
+    _con = lau.con
+    st.image(_cd.png(lau.connector, _con, i18n.tr, probe_len=lau.probe_len, probe_diam=lau.probe_diam),
+             caption=i18n.tr("Le lettere sono quelle dei campi. Disegno in scala con le quote inserite; il corpo "
+                             "filettato serve solo a capire il montaggio."))
+
+
+def _coax_seat_section(geo, lau):
+    """The flat flange on the round tube (Ivan, 5/12/2026): shim/file by hand, saddle adapter (STEP/STL), or the
+    wall milled flat under the flange (wall left checked)."""
+    from feedlab import cad
+    from feedlab import coax3d as _c3s
+    from feedlab import probe as _probe
+    si = _probe.seat_info(lau)
+    st.subheader("Appoggio della flangia sul tubo")
+    st.radio("Appoggio della flangia sul tubo", list(_probe.SEATS), key="coax_seat", horizontal=True,
+             label_visibility="collapsed",
+             format_func=lambda k: {"shim": i18n.tr("a mano (lima o spessore)"), "saddle": i18n.tr("adattatore a sella"),
+                                    "flat": i18n.tr("zona spianata sul feed")}[k],
+             help="la flangia del connettore è piana, il tubo è tondo: agli angoli resta una luce. Vale per il modello "
+                  "3D, lo STEP/STL e il disegno PDF")
+    d_out = 2 * si["R_out"]
+    if lau.seat == "shim":
+        (st.caption if si["gap"] <= 0.3 else st.info)(_T(
+            "La flangia piana appoggia su un tubo Ø {d:.0f} mm: agli angoli resta una luce di {g:.2f} mm. "
+            "Spiana una piccola sede, oppure metti sotto la flangia una piastrina sagomata o un po' di stagno, "
+            "così il connettore non si storce stringendo le viti.", d=d_out, g=si["gap"]))
+    elif lau.seat == "saddle":
+        left, right = st.columns([1, 1], gap="large")
+        with left:
+            try:
+                st.plotly_chart(_c3s.saddle_figure(geo, i18n.tr), width="stretch", key="coax_saddle_3d")
+                st.caption(i18n.tr("L'adattatore da solo (lo stesso pezzo dello STEP/STL): spessore al centro e ai "
+                                   "bordi, raggio della parte curva, foro centrale e fori delle viti. Ruotalo con il mouse."))
+            except Exception:
+                _diag.log_exc("3D of the saddle adapter")
+        right.info(_T("**Adattatore a sella**: piastrina {a:.1f} × {a:.1f} mm, piana sopra e curva sotto sul tubo Ø {d:.1f} mm; "
+                   "spessore {c:.1f} mm al centro e {e:.2f} mm ai bordi, foro centrale Ø {p:.1f} mm e 4 fori Ø {h:.1f} mm "
+                   "per le viti. In alluminio (CNC): fa da conduttore esterno attorno al PTFE. "
+                   "Il pin arriva alla guida {x:.1f} mm più in basso: il tondino si salda come prima, dentro la guida.",
+                   a=lau.con.flange, d=d_out, c=si["saddle_centre"], e=si["saddle_edge"], p=lau.con.ptfe_diam,
+                   h=_probe.clear_hole(lau.con.screw), x=si["probe_extra"]))
+        right.caption(i18n.tr("**Da fare in alluminio con la CNC** (6082 o 6061), dallo STEP: fa da conduttore esterno "
+                           "attorno al PTFE e porta la massa dal connettore al feed."))
+        sig = repr((lau.con, si["R_out"], lau.seat))
+        if S.get("coax_saddle_sig") != sig:
+            S.pop("coax_saddle_step", None), S.pop("coax_saddle_stl", None)
+        c1, c2 = right.columns(2, vertical_alignment="bottom")
+        if c1.button("🧊 Genera STEP e STL dell'adattatore", key="coax_saddle_gen"):
+            import tempfile
+            with st.spinner("OpenCascade…"):
+                try:
+                    tmp = Path(tempfile.mkdtemp())
+                    S["coax_saddle_step"] = cad.export_saddle(geo, tmp / "sella.step").read_bytes()
+                    S["coax_saddle_stl"] = cad.export_saddle(geo, tmp / "sella.stl", "stl").read_bytes()
+                    S["coax_saddle_sig"] = sig
+                except Exception:
+                    _diag.log_exc("saddle adapter STEP/STL")
+                    st.warning(i18n.tr("STEP/STL dell'adattatore non disponibili."))
+        if S.get("coax_saddle_step"):
+            nm = f"adattatore_sella_{lau.connector}_{d_out:.0f}mm"
+            c2.download_button("Scarica .stp", S["coax_saddle_step"], file_name=nm + ".stp", mime="model/step",
+                               key="coax_saddle_dl_step")
+            c2.download_button("Scarica .stl", S["coax_saddle_stl"], file_name=nm + ".stl", mime="model/stl",
+                               key="coax_saddle_dl_stl")
+    else:
+        bad = si["wall_left"] < _probe.FLAT_MIN_WALL
+        (st.warning if bad else st.info)(_T(
+            "**Zona spianata**: fresa o lima piana la parete sotto la flangia ({a:.1f} × {a:.1f} mm), {g:.2f} mm di "
+            "profondità al centro; sotto restano {w:.2f} mm di parete (minimo {m:g} mm).", a=lau.con.flange,
+            g=si["gap"], w=si["wall_left"], m=_probe.FLAT_MIN_WALL) + ("" if not bad else " " + i18n.tr(
+            "Parete troppo sottile: usa l'adattatore a sella o una lamiera più spessa.")))
+
+
+def _coax_3d_section(geo, lau):
+    """The connector(s) mounted on the input guide in 3D, with the dimensions of the tab (Ivan, 5/12/2026)."""
+    from feedlab import coax3d as _c3
+    st.subheader("Il connettore montato sul feed (3D)")
+    ex = st.toggle("Vista esplosa", key="coax_3d_ex", help="connettore e viti fuori dal tubo, lungo il loro asse")
+    nuts = lau.fix == "nut"                               # as chosen for the holes (3D, STEP/STL, PDF)
+    try:
+        fig = _c3.figure(lau, geo.coax_holes, 0.0, None, lau.con.flange * 1.2 if ex else 0.0, nuts, i18n.tr)
+        st.plotly_chart(fig, width="stretch", key="coax_3d_fig")
+    except Exception:
+        _diag.log_exc("3D view of the coaxial connector")
+        st.info(i18n.tr("Vista 3D del connettore non disponibile."))
+    st.caption({"shim": "Il tubo è sezionato per far vedere la sonda dentro la guida. La flangia tocca il tubo sulla "
+                        "generatrice centrale; il PTFE passa nel foro centrale fino alla parete interna; il tondino "
+                        "saldato al pin entra nella guida della lunghezza calcolata. Ruota la vista con il mouse.",
+                "saddle": "Il tubo è sezionato per far vedere la sonda dentro la guida. La flangia appoggia "
+                          "sull'adattatore a sella (in blu), che segue il tubo; viti più lunghe. Ruota la vista con il "
+                          "mouse.",
+                "flat": "Il tubo è sezionato per far vedere la sonda dentro la guida. La flangia appoggia sulla zona "
+                        "spianata della parete (in arancio). Ruota la vista con il mouse."}[lau.seat])
+
+
 with tabs[6], contextlib.suppress(_Skip):
     _need()
     st.header("🔌 Ingresso coassiale")
@@ -2584,16 +2773,7 @@ with tabs[6], contextlib.suppress(_Skip):
                  help="i connettori da pannello a 4 fori non hanno tutti la stessa flangia: scegli quella del "
                       "modello che compri, o inserisci le quote del suo datasheet")
         if S.get("coax_flange") == _probe.CUSTOM:
-            _d = _probe.flange_of(lau.connector)
-            for k_, v_ in (("flange", _d.flange), ("spacing", _d.spacing), ("fix_hole", _d.fix_hole),
-                           ("tap_drill", _d.tap_drill), ("screw", _d.screw)):
-                S.setdefault(f"coax_cu_{k_}", v_)
-            q = st.columns(5)
-            q[0].number_input("Lato flangia (mm)", 5.0, 60.0, step=0.1, key="coax_cu_flange")
-            q[1].number_input("Interasse fori (mm)", 3.0, 55.0, step=0.01, key="coax_cu_spacing")
-            q[2].number_input("Ø fori passanti (mm)", 1.0, 8.0, step=0.1, key="coax_cu_fix_hole")
-            q[3].number_input("Ø preforo per filettare (mm)", 0.8, 7.0, step=0.05, key="coax_cu_tap_drill")
-            q[4].selectbox("Vite", ["M2", "M2.5", "M3", "M4", "4-40 UNC", "2-56 UNC"], key="coax_cu_screw")
+            _coax_custom_section(lau)
     if lau is None:
         st.info(i18n.tr("Questo feed non ha l'ingresso coassiale."))
     else:
@@ -2621,19 +2801,26 @@ with tabs[6], contextlib.suppress(_Skip):
                        "per il minimo S11 (misura o openEMS); una sonda più grossa dà più banda.")
         with c2:
             st.subheader(_T("Fori per il connettore {c}", c=con.name))
+            st.radio("Fori di fissaggio sul feed", list(_probe.FIX_MODES), key="coax_fix", horizontal=True,
+                     format_func=lambda m: {"tap": i18n.tr("filettati nella parete"),
+                                            "nut": i18n.tr("passanti con vite e dado")}[m],
+                     help="filettati: preforo e maschio della vite del connettore; passanti: foro di passaggio della "
+                          "vite e dado all'interno (meglio con lamiera sottile). Vale per il modello 3D, lo STEP/STL "
+                          "e il disegno PDF")
+            _clear = _probe.clear_hole(con.screw)
+            _tap = ("Fori di fissaggio filettati", _T("{s}: preforo Ø {d:.2f} mm, poi maschio", s=con.screw, d=con.tap_drill))
+            _nut = ("Fori di fissaggio passanti", _T("Ø {d:.1f} mm, vite {s} e dado all'interno", d=_clear, s=con.screw))
             hrows = [("Foro centrale (passa il PTFE)", f"Ø {con.ptfe_diam:.1f} mm"),
                      ("Flangia quadrata del connettore", f"{con.flange:.1f} × {con.flange:.1f} mm"),
                      ("Interasse dei 4 fori di fissaggio", f"{con.spacing:.2f} mm"),
-                     ("Fori di fissaggio filettati", _T("{s}: preforo Ø {d:.2f} mm, poi maschio", s=con.screw, d=con.tap_drill)),
-                     ("… oppure passanti con dado", _T("Ø {d:.1f} mm, vite {s} e dado all'interno", d=con.fix_hole, s=con.screw)),
+                     ("Fori della flangia del connettore", _T("Ø {d:.2f} mm: la vite {s} passa", d=con.fix_hole, s=con.screw)),
+                     *((_tap, ("… oppure passanti con dado", _nut[1])) if lau.fix == "tap" else
+                       (_nut, ("… oppure filettati", _tap[1]))),
+                     ("Lunghezza delle viti", _T("{s} × {l} mm (almeno {n:.1f} mm)", s=con.screw,
+                                                  l=_probe.seat_info(lau)["screw_len"], n=_probe.seat_info(lau)["screw_need"])),
                      ("Pin centrale del connettore", f"Ø {con.pin_diam:.2f} mm"),
                      ("Frequenza massima del connettore", f"{con.f_max_ghz:g} GHz")]
             st.table({"Dato": [i18n.tr(a) for a, _ in hrows], "Valore": [b for _, b in hrows]})
-            ok_, gap_ = _probe.flat_spot_ok(lau)
-            (st.caption if ok_ else st.info)(_T(
-                "La flangia piana appoggia su un tubo Ø {d:.0f} mm: agli angoli resta una luce di {g:.2f} mm. "
-                "Spiana una piccola sede, oppure metti sotto la flangia una piastrina sagomata o un po' di stagno, "
-                "così il connettore non si storce stringendo le viti.", d=lau.guide_diam + 2 * lau.wall, g=gap_))
             st.markdown("**" + i18n.tr("Come si monta") + "**")
             st.markdown("\n".join(f"{i}. {i18n.tr(t_)}" for i, t_ in enumerate([
                 "Traccia sul tubo la quota della sonda (dalla base) e la generatrice del connettore; per due sonde la "
@@ -2657,6 +2844,8 @@ with tabs[6], contextlib.suppress(_Skip):
         if lau.ports == 2:
             st.info(i18n.tr("Polarizzazione circolare: le due sonde vanno a un ibrido 90° esterno (porte RHCP e LHCP); "
                             "i cavi tra sonde e ibrido devono avere la stessa lunghezza elettrica."))
+        _coax_seat_section(geo, lau)
+        _coax_3d_section(geo, lau)
         _rx_chain_section(geo, lau)
 
 # ---------------------------------------------------------------- credits
@@ -2806,6 +2995,9 @@ with tabs[9]:
                 pick[k] = col.checkbox(lab, key=f"out_{k}")
         if not S.get("wr_wg") or not S.get("plate_rf"):
             st.caption(i18n.tr("La piastrina si include dopo aver scelto la guida d'onda nella barra laterale."))
+        if S.get("coax_seat") == "saddle":
+            st.caption(i18n.tr("Con il modello 3D del feed ci sono anche lo STEP e l'STL dell'adattatore a sella del "
+                               "connettore (alluminio CNC)."))
         base_name = f"FeedLab_{S.feed_kind}_{S.f_ghz:.3f}GHz"
         out_name = _filenames.pick(st, base_name, "outputs")
         try:
@@ -2869,6 +3061,10 @@ with tabs[9]:
                     try:
                         files[f"{base_name}.stp"] = cad.export_step(geo_o, wdir / "feed.step").read_bytes()
                         files[f"{base_name}.stl"] = cad.export_stl(geo_o, wdir / "feed.stl").read_bytes()
+                        if getattr(getattr(geo_o, "coax", None), "seat", "") == "saddle":   # connector saddle, CNC aluminium
+                            _sa = "saddle_adapter" if _en else "adattatore_sella"
+                            files[f"{base_name}_{_sa}.stp"] = cad.export_saddle(geo_o, wdir / "sella.step").read_bytes()
+                            files[f"{base_name}_{_sa}.stl"] = cad.export_saddle(geo_o, wdir / "sella.stl", "stl").read_bytes()
                     except Exception as e:
                         _diag.log_exc("project output STEP/STL")
                         st.warning(f"STEP/STL: {e}")

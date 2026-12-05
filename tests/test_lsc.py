@@ -49,7 +49,8 @@ def test_probe_position_and_guide_length(kind, fD, f, ports):
 def test_connector_data():
     n, sma = probe.CONNECTORS["N"], probe.CONNECTORS["SMA"]
     assert (n.flange, n.spacing, n.ptfe_diam, n.screw) == (25.4, 18.25, 7.0, "M3")
-    assert (sma.flange, sma.spacing, sma.ptfe_diam, sma.screw) == (12.7, 8.64, 4.1, "M2.5")
+    # SMA: M2 (5/12/2026): the Ø 2.59 holes of the Pasternack/Fairview flanges leave no play to an M2.5
+    assert (sma.flange, sma.spacing, sma.ptfe_diam, sma.screw, sma.tap_drill) == (12.7, 8.64, 4.1, "M2", 1.6)
     for c in (n, sma):
         assert len(c.parts) >= 2 and all(u.startswith("https://") for u in c.sources)
         assert c.fix_hole > c.tap_drill and c.spacing + c.fix_hole < c.flange

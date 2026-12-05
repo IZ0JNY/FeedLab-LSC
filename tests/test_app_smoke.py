@@ -363,3 +363,44 @@ def test_kb2sa_feed_rx_chain_and_measured_dish(isolated):
     assert "rumore della seconda sonda" in cap and "supporti del feed" in cap
     from feedlab import geometry
     geometry.COAX.update(connector="auto", ports=1)
+
+
+@pytest.mark.parametrize("band", ["2320", "5760"])
+def test_coax_custom_connector_fields_sketch_and_3d(isolated, band):
+    """Ivan 5/12/2026: «Altra» flange with A-F fields (PTFE and pin too), the sketch, the datasheet uploader and the
+    3D of the connector on the feed; switching N ↔ SMA starts from the typical values of the new connector."""
+    from feedlab import geometry
+    at = AppTest.from_file(str(ROOT / "feedlab_main.py"), default_timeout=600)
+    at.run()
+    _start(at, band)
+    at.radio(key="coax_flange").set_value("custom").run()
+    assert not at.exception, _errors(at)
+    con = "SMA" if band == "5760" else "N"
+    assert at.number_input(key="coax_cu_ptfe_diam").value == (4.1 if con == "SMA" else 7.0)
+    at.number_input(key="coax_cu_pin_diam").set_value(2.5 if con == "N" else 0.9).run()
+    at.selectbox(key="coax_cu_screw").set_value("M4").run()
+    assert not at.exception, _errors(at)
+    assert at.number_input(key="coax_cu_tap_drill").value == 3.3
+    assert geometry.COAX["custom"]["pin_diam"] == (2.5 if con == "N" else 0.9)
+    at.toggle(key="coax_3d_ex").set_value(True).run()
+    at.radio(key="coax_fix").set_value("nut").run()
+    assert not at.exception, _errors(at)
+    assert geometry.COAX["fix"] == "nut"
+    at.radio(key="coax_seat").set_value("saddle").run()
+    assert not at.exception, _errors(at) and geometry.COAX["seat"] == "saddle"
+    next(b for b in at.button if b.key == "coax_saddle_gen").click().run()
+    assert not at.exception, _errors(at)
+    assert at.session_state["coax_saddle_step"][:20].startswith(b"ISO-10303")
+    at.checkbox(key="out_full").uncheck()
+    at.checkbox(key="out_cad").check().run()
+    next(b for b in at.button if b.label == "⚙️ Genera").click().run()
+    assert not at.exception, _errors(at)
+    assert any(n.endswith("_adattatore_sella.stp") for n in at.session_state["outputs"])
+    at.radio(key="coax_seat").set_value("flat").run()
+    assert not at.exception, _errors(at)
+    other = "N" if con == "SMA" else "SMA"
+    at.radio(key="coax_con").set_value(other).run()
+    at.radio(key="coax_flange").set_value("custom").run()
+    assert not at.exception, _errors(at)
+    assert at.number_input(key="coax_cu_ptfe_diam").value == (4.1 if other == "SMA" else 7.0)
+    geometry.COAX.update(connector="auto", ports=1, flange=None, custom=None, fix="tap", seat="shim")
