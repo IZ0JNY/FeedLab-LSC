@@ -31,16 +31,19 @@ from feedlab.i18n import MANUALS  # noqa: E402
 
 SOURCES = {"it": "manuale_it.md", "en": "user_manual_en.md"}
 TITLES = {"it": "Manuale d’uso", "en": "User Manual"}
+# the short guide (Italian): python docs/manual/build_manual.py rapida
+QUICK = {"src": "guida_rapida_it.md", "title": "Guida rapida", "pdf": "FeedLab-LSC_Guida_rapida_IT.pdf"}
 
 COVER_TXT = {
-    "it": dict(kicker="Laboratorio di progettazione di feed / illuminatori a microonde",
-               title="Manuale d’uso", band="10 – 134 GHz",
-               lead="Dalla parabola al pezzo finito: scelta del feed, progetto, simulazione, tolleranze, "
-                    "piastrina λ/4, montaggio, disegni PDF, STEP e STL, verifica full-wave con openEMS e confronto "
-                    "con le misure.",
-               hero="W2IMU dual-mode · 10.368 GHz · sezione a quarto dal modello 3D di FeedLab",
-               plate="Piastrina λ/4 WR-90 del W2IMU: quote in mm dal disegno PDF di FeedLab",
-               names=["Axial Corrugated", "VE4MA (choke)", "Chaparral", "Skobelev", "Pickett-Potter"],
+    "it": dict(kicker="Progettazione di feed per parabole a 23, 13, 9 e 6 cm",
+               title="Manuale d’uso", band="1,2 – 9,5 GHz",
+               lead="Dalla parabola al feed finito: parabola piena o a rete, scelta e progetto del feed, ingresso "
+                    "coassiale N o SMA, disegni PDF, STEP e STL, prezzo e officine, feed e parabola insieme in "
+                    "openEMS e CST, G/T in funzione dell’elevazione col metodo ANTC.",
+               hero="KB2SA, un choke profondo · 1296 MHz · sezione a quarto dal modello 3D di FeedLab LSC",
+               plate="Fori del connettore N: quote dalla scheda Ingresso coassiale",
+               names=["W2IMU · 13 cm", "VE4MA · 23 cm", "Chaparral · 9 cm", "KB2SA · 6 cm"],
+               thumbs=["w2imu", "lsc_ve4ma", "lsc_chaparral", "kb2sa"], hero_img="hero_kb2sa", plate_img="connector_drawing",
                version="Versione", author="Software progettato da Ivan De Cesaris, IZ0JNY",
                license="Software libero GNU GPL v3 · github.com/IZ0JNY/FeedLab-LSC",
                toc="Indice", page="pag."),
@@ -91,11 +94,14 @@ def _polar_bg() -> str:
     return f'<svg class="bg" viewBox="0 0 1120 1000" xmlns="http://www.w3.org/2000/svg">{"".join(parts)}</svg>'
 
 
-def cover_html(lang: str) -> str:
-    t = COVER_TXT[lang]
+def cover_html(lang: str, quick: bool = False) -> str:
+    t = dict(COVER_TXT[lang])
+    if quick:
+        t["title"] = QUICK["title"]
     img = (HERE / "img" / "cover").as_uri()
     thumbs = "".join(f'<figure><div class="tb"><img src="{img}/{f}.png"></div><figcaption>{n}</figcaption></figure>'
-                     for f, n in zip(["corrugated", "ve4ma", "chaparral", "skobelev", "pickett"], t["names"]))
+                     for f, n in zip(t.get("thumbs", ["corrugated", "ve4ma", "chaparral", "skobelev", "pickett"]),
+                                     t["names"]))
     return f"""<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><style>
 @page {{ size: A4; margin: 0; }}
 * {{ box-sizing: border-box; }}
@@ -113,8 +119,8 @@ body {{ width: 210mm; height: 297mm; overflow: hidden; font-family: "Segoe UI", 
 .title h1 {{ font-size: 34pt; margin: 0; font-weight: 700; line-height: 1.05; }}
 .title .band {{ font-size: 18pt; color: {GOLD}; font-weight: 600; margin-top: 3mm; }}
 .title p {{ font-size: 10.5pt; line-height: 1.5; color: {MIST}; margin-top: 7mm; }}
-.hero {{ position: absolute; right: 12mm; top: 56mm; height: 136mm; width: 98mm; display: flex; justify-content: center; }}
-.hero img {{ height: 100%; filter: drop-shadow(0 6mm 7mm rgba(0,0,0,.55)); }}
+.hero {{ position: absolute; right: 10mm; top: 60mm; height: 128mm; width: 92mm; display: flex; justify-content: center; }}
+.hero img {{ max-width: 100%; max-height: 100%; object-fit: contain; align-self: center; filter: drop-shadow(0 6mm 7mm rgba(0,0,0,.55)); }}
 .herocap {{ position: absolute; right: 12mm; top: 194mm; width: 98mm; text-align: center; font-size: 8pt; color: {STEEL}; }}
 .ver {{ position: absolute; left: 16mm; top: 122mm; }}
 .ver .pill {{ display: inline-block; border: 1px solid {GOLD}; color: {GOLD}; padding: 1.6mm 4mm; border-radius: 10mm;
@@ -137,17 +143,17 @@ body {{ width: 210mm; height: 297mm; overflow: hidden; font-family: "Segoe UI", 
 </style></head><body>
 {_polar_bg()}
 <div class="top"><div class="logo">{LOGO_SVG}</div>
-<div><div class="brand">Feed<span>Lab</span></div><div class="kicker">{t['kicker']}</div></div></div>
+<div><div class="brand">Feed<span>Lab</span> LSC</div><div class="kicker">{t['kicker']}</div></div></div>
 <div class="rule"></div>
 <div class="title"><h1>{t['title']}</h1><div class="band">{t['band']}</div><p>{t['lead']}</p></div>
 <div class="ver"><span class="pill">{t['version']} {__version__}</span></div>
-<div class="hero"><img src="{img}/hero_w2imu.png"></div>
+<div class="hero"><img src="{img}/{t.get('hero_img', 'hero_w2imu')}.png"></div>
 <div class="herocap">{t['hero']}</div>
-<div class="plate"><img src="{img}/plate_drawing.png"></div>
+<div class="plate"><img src="{img}/{t.get('plate_img', 'plate_drawing')}.png"></div>
 <div class="platecap">{t['plate']}</div>
 <div class="strip">{thumbs}</div>
 <div class="foot"><div><div class="a">{t['author']}</div><div class="b">{t['license']}</div></div>
-<div class="r"><div class="a">FeedLab {__version__}</div><div class="b">© 2026 IZ0JNY</div></div></div>
+<div class="r"><div class="a">FeedLab LSC {__version__}</div><div class="b">© 2026 IZ0JNY</div></div></div>
 </body></html>"""
 
 
@@ -163,7 +169,7 @@ h3 {{ font-size: 12.5pt; color: {NAVY}; margin: 15pt 0 5pt 0; padding-bottom: 2p
 h4 {{ font-size: 10.8pt; color: #2b4a66; margin: 11pt 0 3pt 0; page-break-after: avoid; }}
 p, li {{ orphans: 3; widows: 3; }}
 figure {{ margin: 7pt 0 11pt 0; page-break-inside: avoid; text-align: center; }}
-figure img {{ max-width: 100%; max-height: 112mm; border: 1px solid #c9d3dd; border-radius: 3pt;
+figure img {{ max-width: 100%; max-height: 98mm; border: 1px solid #c9d3dd; border-radius: 3pt;
              box-shadow: 0 1.5pt 4pt rgba(18,50,79,.18); }}
 figcaption {{ font-size: 8.6pt; color: #5b6b7b; margin-top: 3pt; font-style: italic; }}
 table {{ border-collapse: collapse; width: 100%; margin: 6pt 0 11pt 0; font-size: 9pt; }}
@@ -237,8 +243,8 @@ def _slug(text: str, used: set) -> str:
     return s
 
 
-def body_html(lang: str) -> tuple[str, list]:
-    src = (HERE / SOURCES[lang]).read_text(encoding="utf-8")
+def body_html(lang: str, quick: bool = False) -> tuple[str, list]:
+    src = (HERE / (QUICK["src"] if quick else SOURCES[lang])).read_text(encoding="utf-8")
     src = src.replace("{VERSION}", __version__).replace("{IMG}", (HERE / "img" / lang).as_uri())
     src = re.sub(r"(?ms)^##+ (Indice|Contents)\s*\n.*?(?=^## )", "", src)       # the PDF builds its own contents
     body = markdown.markdown(_normalise(src), extensions=["tables", "fenced_code", "attr_list"])
@@ -282,12 +288,14 @@ def _page_of_headings(pdf: Path, heads: list, skip: int) -> dict:
     return found
 
 
-def build(lang: str) -> Path:
+def build(lang: str, quick: bool = False) -> Path:
     tmp = Path(tempfile.mkdtemp(prefix="feedlab_manual_"))
-    title = f"FeedLab {__version__} — {TITLES[lang]}"
-    body, heads = body_html(lang)
-    head = f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><style>{CSS}</style></head><body>'
-    (tmp / "cover.html").write_text(cover_html(lang), encoding="utf-8")
+    title = f"FeedLab LSC {__version__} — {QUICK['title'] if quick else TITLES[lang]}"
+    body, heads = body_html(lang, quick)
+    # chapters run on, no forced page break: no half-empty pages before a chapter (Ivan, 5/12/2026)
+    extra = "h2 { page-break-before: auto; margin-top: 18pt; }" if lang == "it" else ""
+    head = f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><style>{CSS}{extra}</style></head><body>'
+    (tmp / "cover.html").write_text(cover_html(lang, quick), encoding="utf-8")
     npm_root = subprocess.run(["npm", "root", "-g"], capture_output=True, text=True).stdout.strip()
     js = tmp / "print.js"
     js.write_text(PRINT_JS)
@@ -316,8 +324,8 @@ def build(lang: str) -> Path:
     for f in ("cover.pdf", "body.pdf"):
         for pg in PdfReader(str(tmp / f)).pages:
             w.add_page(pg)
-    w.add_metadata({"/Title": title, "/Author": "Ivan De Cesaris IZ0JNY", "/Subject": "FeedLab"})
-    out = HERE / MANUALS[lang]
+    w.add_metadata({"/Title": title, "/Author": "Ivan De Cesaris IZ0JNY", "/Subject": "FeedLab LSC"})
+    out = HERE / (QUICK["pdf"] if quick else MANUALS[lang])
     with open(out, "wb") as fh:
         w.write(fh)
     return out
@@ -325,5 +333,7 @@ def build(lang: str) -> Path:
 
 if __name__ == "__main__":
     for lang in sys.argv[1:] or list(SOURCES):
-        if (HERE / SOURCES[lang]).exists():
+        if lang == "rapida":
+            print(build("it", quick=True))
+        elif (HERE / SOURCES[lang]).exists():
             print(build(lang))

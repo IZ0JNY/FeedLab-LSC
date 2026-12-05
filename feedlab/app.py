@@ -1502,6 +1502,9 @@ with tabs[0]:
         if st.button("➡️ Usa questo feed"):
             S.feed_kind = next(c.kind for c in S.cands if c.label == pick)
             S.overrides = {}
+            S["feed_picked"] = True
+            st.rerun()                               # the sidebar (drawn before this tab) must show the new feed
+        if S.pop("feed_picked", False):
             st.success("Feed selezionato: apri la scheda 'Progetto feed'.")
 
 # ---------------------------------------------------------------- 2 design
