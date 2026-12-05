@@ -744,10 +744,13 @@ def _input_len(f, d_in):
 
 def wall_default(f):
     """FeedLab LSC: wall of rolled sheet or commercial tube, not machined metal (0.06 λ would be 14 mm on 23 cm).
-    Usual aluminium/brass/copper sheet: 2 mm on 23 cm, 1.5 mm on 13 and 9 cm, 1 mm on 6 cm and up to 9.5 GHz."""
+    2.5 mm sheet on every band and feed (Ivan, 2026-12-05: sturdy and easy to solder and drill); editable."""
     if f > F_LSC_MAX + 0.1:                # outside FeedLab LSC (old FeedLab projects, tests): machined wall
         return round(max(2.0, 0.06 * wavelength_mm(f)), 2)
-    return 2.0 if f < 1.8 else 1.5 if f < 4.5 else 1.0
+    return WALL_LSC_MM
+
+
+WALL_LSC_MM = 2.5
 
 
 # standard sheet thicknesses (mm) offered for the wall and the backshort plate
