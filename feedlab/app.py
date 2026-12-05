@@ -26,6 +26,7 @@ from feedlab import sim_export as _sim_export
 from feedlab import i18n
 from feedlab import diagnostics as _diag
 from feedlab import section_marks
+from feedlab import mesh3d as _mesh3d
 from feedlab import flanges as flanges_mod
 
 _diag.setup()                     # log file of the errors (also when app.py runs without feedlab_main.py)
@@ -1133,6 +1134,14 @@ def _seed_dish_widgets(d: dict, f: float):
         v = d.get(f"{name}_mm")
         if v is not None:
             S[f"dish_{name}_{bt}"] = float(v)
+    mk, md = d.get("mesh_kind") or "square", d.get("mesh_dims") or {}
+    S["dish_mesh_kind"] = mk
+    keys = {"square": {"A": "mesh", "d": "wire"}, "hex": {"A": "mk_hex_A", "d": "mk_hex_d"},
+            "expanded": {"A": "mk_exp_A", "B": "mk_exp_B", "d": "mk_exp_d"},
+            "perforated": {"A": "mk_perf_A", "B": "mk_perf_B"}}.get(mk, {})
+    for letter, name in keys.items():
+        if md.get(letter) is not None:
+            S[f"dish_{name}_{bt}"] = float(md[letter])
     if d.get("block_mm") is not None:
         S[f"dish_blk_{bt}"] = float(d["block_mm"])
 
@@ -1197,6 +1206,61 @@ def _dish_from_points(D, _dd, _bt):
     return d
 
 
+_MESH_KIND_NAMES = {"square": "Rete quadrata saldata", "hex": "Rete esagonale (a torsione)",
+                    "expanded": "Rete stirata (romboidale)", "perforated": "Lamiera forata (fori tondi)"}
+
+
+def _mesh_inputs(_dn, _dd):
+    """Kind of mesh, its dimensions A, B, d (the letters of the 3D sketch) and the square grid Otoshi's formula
+    gets (Ivan, 5/12/2026: a small 3D of a few meshes, «così capiscono quali dimensioni devono cambiare»)."""
+    kind = st.selectbox("Tipo di rete", list(_MESH_KIND_NAMES), key="dish_mesh_kind",
+                        format_func=lambda k: i18n.tr(_MESH_KIND_NAMES[k]))
+    m, w = _dd["mesh_mm"], _dd["wire_mm"]
+    B = None
+    c1, c2, c3 = (st.columns(3) if kind == "expanded" else [*st.columns(2), None])
+    if kind == "square":        # the keys of the square mesh are the ones of the fields before 0.2.x (projects)
+        with c1:
+            A = _dn("A · passo della maglia (mm)", 0.5, 50.0, m, 0.05, name="mesh",
+                    help="da centro filo a centro filo: è la misura nominale della rete (1/2\" = 12,7 mm, "
+                         "1/4\" = 6,35 mm). Il foro libero è A − d")
+        with c2:
+            d = _dn("d · Ø filo (mm)", 0.1, 5.0, w, 0.05, name="wire")
+    elif kind == "hex":
+        with c1:
+            A = _dn("A · larghezza dell'esagono tra i lati (mm)", 1.0, 60.0, m, 0.1, name="mk_hex_A")
+        with c2:
+            d = _dn("d · Ø filo (mm)", 0.1, 5.0, w, 0.05, name="mk_hex_d")
+    elif kind == "expanded":
+        with c1:
+            A = _dn("A · diagonale lunga del rombo (mm)", 1.0, 100.0, round(2 * m, 1), 0.1, name="mk_exp_A")
+        with c2:
+            B = _dn("B · diagonale corta del rombo (mm)", 0.5, 60.0, m, 0.1, name="mk_exp_B")
+        with c3:
+            d = _dn("d · larghezza della lamella (mm)", 0.2, 10.0, round(1.5 * w, 2), 0.05, name="mk_exp_d")
+    else:
+        with c1:
+            A = _dn("A · passo dei fori, da centro a centro (mm)", 1.0, 50.0, round(0.6 * m, 1), 0.1, name="mk_perf_A")
+        with c2:
+            B = _dn("B · Ø foro (mm)", 0.5, 45.0, round(0.42 * m, 1), 0.1, name="mk_perf_B")
+        d = None
+        if B >= A:
+            st.warning(i18n.tr("Il foro B deve essere più piccolo del passo A."))
+            B = 0.9 * A
+    g, wd = reflector.mesh_equivalent(kind, A, B, d)
+    with st.container(border=True):
+        st.plotly_chart(_mesh3d.figure(kind, A, B, d, height=280), width="stretch",
+                        config={"displaylogo": False}, key=f"mesh3d_{kind}")
+        if kind == "square":
+            st.caption(_T("Le lettere sono quelle dei campi. Foro libero A − d = {o:.2f} mm. Perdita e fuga con la "
+                          "formula di Otoshi (rete quadrata).", o=A - d))
+        else:
+            st.caption(_T("Le lettere sono quelle dei campi. La formula di Otoshi è per la rete quadrata: qui si usa "
+                          "una rete quadrata equivalente, passo {g:.2f} mm e filo {w:.2f} mm, scelta per eccesso "
+                          "(la fuga vera è uguale o minore).", g=g, w=wd))
+    dims = {"A": float(A), **({"B": float(B)} if B is not None else {}), **({"d": float(d)} if d is not None else {})}
+    return kind, dims, g, wd
+
+
 # ---------------------------------------------------------------- 1 wizard
 with tabs[0]:
     st.header("Scegli il feed migliore per la tua parabola")
@@ -1259,14 +1323,9 @@ with tabs[0]:
                 dish = wizard.dish_from_prime(D, depth=dp)
         _surf = st.radio("Superficie", ["solid", "mesh"], horizontal=True, key="dish_surface",
                          format_func=lambda k: {"solid": i18n.tr("Piena"), "mesh": i18n.tr("A rete")}[k])
-        _m1, _m2 = st.columns(2)
-        with _m1:
-            _mesh = _dn("Maglia della rete (mm)", 0.5, 50.0, _dd["mesh_mm"], 0.05, name="mesh",
-                        disabled=_surf != "mesh",
-                        help="lato del foro quadrato della rete (1/2\" = 12,7 mm, 1/4\" = 6,35 mm). Perdita "
-                             "e fuga attraverso la rete crescono con la maglia rispetto a λ")
-        with _m2:
-            _wire = _dn("Ø filo della rete (mm)", 0.1, 5.0, _dd["wire_mm"], 0.05, name="wire", disabled=_surf != "mesh")
+        _mkind, _mdims, _mesh, _wire = "square", None, None, None
+        if _surf == "mesh":
+            _mkind, _mdims, _mesh, _wire = _mesh_inputs(_dn, _dd)
         _rms = _dn("Precisione superficie RMS (mm)", 0.0, 20.0, _dd["rms_mm"], 0.1, name="rms",
                    help="scarto quadratico medio della superficie dal paraboloide ideale (perdita di Ruze)")
         _blk = st.number_input("Ø ostacolo centrale (mm)", min_value=0.0, max_value=5000.0, value=None, step=1.0,
@@ -1277,6 +1336,7 @@ with tabs[0]:
             dish.surface, dish.rms_mm, dish.block_mm = _surf, float(_rms), _blk
             if _surf == "mesh":
                 dish.mesh_mm, dish.wire_mm = float(_mesh), float(_wire)
+                dish.mesh_kind, dish.mesh_dims = _mkind, _mdims
     with c2:
         pol = st.radio("Polarizzazione", ["Lineare", "Circolare"], horizontal=True)
         prio = st.radio("Obiettivo", ["Massimo guadagno (TX/terrestre)", "Massimo G/T (RX, EME, sole)",

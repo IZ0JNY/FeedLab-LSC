@@ -95,6 +95,36 @@ def mesh_loss_db(g: float, d: float, lam: float) -> float:
     return 10 * math.log10(max(1e-9, 1 - mesh_leakage(g, d, lam)))
 
 
+# FeedLab LSC (Ivan, 5/12/2026): the kinds of mesh a dish can have, with the dimensions the user measures (letters
+# as in the 3D sketch). Otoshi's formula is for a square wire grid; the other kinds go through an equivalent square
+# grid, chosen on the safe side (more leakage, never less):
+#   square      A = pitch, centre to centre (the nominal 1/2", 1/4"...), d = wire Ø         -> g = A, d
+#   hex         A = width of the hexagon across the flats, d = wire Ø (twisted "chicken" wire) -> g = A·2/√3
+#               (the width across the corners: the widest opening)
+#   expanded    A = long diagonal, B = short diagonal of the diamond, d = width of the strand  -> g = side of
+#               the diamond ½·√(A² + B²) (a square grid turned by 45° gives back g); a flat strip of width d acts
+#               like a round wire of Ø d/2 (equivalent radius of a strip = width/4)
+#   perforated  A = pitch of the round holes (60° staggered), B = hole Ø                      -> g = A, strip
+#               between two holes (A − B) as a wire of Ø (A − B)/2; the thickness of the plate makes the holes
+#               cut-off waveguides and lowers the leakage further, so it is left out (safe side)
+MESH_KINDS = ("square", "hex", "expanded", "perforated")
+
+
+def mesh_equivalent(kind: str, A: float, B: float | None = None, d: float | None = None) -> tuple[float, float]:
+    """(g, wire Ø) of the square grid that Otoshi's formula uses for a mesh of `kind` (see MESH_KINDS)."""
+    if kind == "square":
+        return float(A), float(d)
+    if kind == "hex":
+        return A * 2 / math.sqrt(3), float(d)
+    if kind == "expanded":
+        return 0.5 * math.hypot(A, B), d / 2
+    if kind == "perforated":
+        if not B or B >= A:
+            raise ValueError("il foro deve essere più piccolo del passo")
+        return float(A), (A - B) / 2
+    raise ValueError(f"tipo di rete sconosciuto: {kind}")
+
+
 def lens_thickness_mm(deviation_mm: float, phi_deg: float, eps_r: float) -> float:
     """Dielectric correcting lens in front of the feed (Sergei RW3BP, 77 GHz): a surface deviation d along
     the axis changes the path by d·(cos φ + 1); a dielectric slab of thickness h adds h·(√ε − 1), so

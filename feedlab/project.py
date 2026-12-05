@@ -69,7 +69,8 @@ def build(S, geo, fd_design: float, with_sweep: bool = True) -> dict:
            "inputs": {**{k: S.get(k) for k in INPUT_KEYS}, "overrides": over,
                       "dish": {"kind": d.kind, "D_mm": d.D_mm, "fD": d.fD, "f_mm": d.f_mm, "note": d.note,
                                "surface": d.surface, "mesh_mm": d.mesh_mm, "wire_mm": d.wire_mm, "rms_mm": d.rms_mm,
-                               "block_mm": d.block_mm},
+                               "block_mm": d.block_mm, "mesh_kind": getattr(d, "mesh_kind", "square"),
+                               "mesh_dims": getattr(d, "mesh_dims", None)},
                       "feed_name": i18n.tr(geometry.FEED_TYPES.get(kind, kind)), "scenario": sc_d,
                       "fd_design_used": fd_design}}
     out["geometry"] = {"params": {k: v for k, v in geo.params.items() if isinstance(v, (int, float, str))},
@@ -312,7 +313,8 @@ def apply(S, p: dict) -> None:
     retired_check(i.get("feed_kind"))
     reset_design(S)
     S["dish"] = Dish(d["kind"], d["D_mm"], d["fD"], d.get("f_mm"), d.get("note", ""), d.get("surface", "solid"),
-                     d.get("mesh_mm"), d.get("wire_mm"), d.get("rms_mm"), d.get("block_mm"))
+                     d.get("mesh_mm"), d.get("wire_mm"), d.get("rms_mm"), d.get("block_mm"),
+                     d.get("mesh_kind") or "square", d.get("mesh_dims"))
     S["measurements"] = {}                 # measurements belong to the project being opened
     for k in INPUT_KEYS:
         if i.get(k) is not None:
