@@ -1,1 +1,1 @@
-optimize_septum.py --kind om6aa --budget 160 --hours 5.3
+optimize_septum.py --kind ok1dfc --probe-only --budget 40 --hours 5.3
