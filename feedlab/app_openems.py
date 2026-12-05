@@ -73,6 +73,12 @@ def _spec_tuple(spec):
     return astuple(spec)
 
 
+def _cp0(a: dict) -> dict:
+    """Circular polarisation of a feed + dish analysis: RHCP when there is, else the sense the run has (a septum
+    feed gives one sense per port)."""
+    return a["cp"].get("R") or next(iter(a["cp"].values()))
+
+
 def _fmt_time(s):
     if s is None:
         return "—"
@@ -859,7 +865,7 @@ def _dish_view(S, results, done, spec):
                      "S11 f0 dB": round(a["s11_f0_db"], 1),
                      "Isolamento dB": round(a["iso_f0_db"], 1) if "iso_f0_db" in a else None,
                      "HPBW E/H °": f"{a['E']['hpbw_deg']:.2f} / {a['H']['hpbw_deg']:.2f}",
-                     "Rapp. assiale dB": round(a["cp"]["R"]["ar_axis_db"], 2) if "cp" in a else None})
+                     "Rapp. assiale dB": round(_cp0(a)["ar_axis_db"], 2) if a.get("cp") else None})
     if len(analyses) > 1:
         st.dataframe(rows, hide_index=True, width="stretch")
     label, r, a = analyses[0]
@@ -879,9 +885,9 @@ def _dish_view(S, results, done, spec):
     c[0].metric("HPBW piano E / H", f"{a['E']['hpbw_deg']:.2f}° / {a['H']['hpbw_deg']:.2f}°")
     c[1].metric("Primo lobo E / H", f"{a['E']['sidelobe_db']:.1f} / {a['H']['sidelobe_db']:.1f} dB")
     c[2].metric("Cross-pol (Ludwig 3)", f"{max(a['E']['xpol_db'], a['H']['xpol_db']):.1f} dB")
-    if "cp" in a:
-        c[3].metric("Rapporto assiale sull'asse", f"{a['cp']['R']['ar_axis_db']:.2f} dB",
-                    help=i18n.tr("ibrido a 90° sulle due sonde; XPD {x:.1f} dB").format(x=a["cp"]["R"]["xpd_db"]))
+    if a.get("cp"):
+        c[3].metric("Rapporto assiale sull'asse", f"{_cp0(a)['ar_axis_db']:.2f} dB",
+                    help=i18n.tr("ibrido a 90° sulle due sonde; XPD {x:.1f} dB").format(x=_cp0(a)["xpd_db"]))
     else:
         c[3].caption(i18n.tr("Per il rapporto assiale servono le due simulazioni (sonda 1 e sonda 2)."))
     df = a["field"]
@@ -918,9 +924,9 @@ def _dish_view(S, results, done, spec):
                       format_func={90.0: "piano H (come ANTC)", 0.0: "piano E"}.get,
                       help="il piano del lobo che, alzando la parabola, guarda verso il terreno")
     fld = df
-    if "cp" in a:
+    if a.get("cp"):
         if c[2].checkbox("Polarizzazione circolare (ibrido)", True, key="oems_dish_cp"):
-            fld = a["cp"]["R"]["field"]
+            fld = _cp0(a)["field"]
     gt = dish_fullwave.gt_vs_elevation(fld, a["D_mm"], np.arange(0, 91, 2), model, float(tilt), spec.nf_db,
                                        spec.line_loss_db, spec.rms_mm, a.get("iso_f0_db"), spec.zenith_db)
     els = [x["elev"] for x in gt["rows"]]

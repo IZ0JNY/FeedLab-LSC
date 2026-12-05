@@ -17,10 +17,10 @@ def _c(d, k):
 
 
 def circular(Et, Ep, beam_minus_z: bool = False):
-    """RHCP, LHCP (IEEE, wave leaving the antenna): E_R = (Eθ − jEφ)/√2 for a beam along +z. Along −z the
-    spherical frame is mirrored, so the two senses swap."""
-    er, el = (Et - 1j * Ep) / math.sqrt(2), (Et + 1j * Ep) / math.sqrt(2)
-    return (el, er) if beam_minus_z else (er, el)
+    """RHCP, LHCP (IEEE, wave leaving the antenna, e^{jωt} as openEMS): E_R = (Eθ + jEφ)/√2, E_L = (Eθ − jEφ)/√2,
+    with θ̂, φ̂ of the direction of the wave. On the −z axis (θ = 180°, beam of the feed + dish model) θ̂ × φ̂ = r̂
+    still holds, so the same formula applies; beam_minus_z is kept for the callers and changes nothing."""
+    return (Et + 1j * Ep) / math.sqrt(2), (Et - 1j * Ep) / math.sqrt(2)
 
 
 def axial_ratio_db(er, el):
@@ -104,3 +104,30 @@ def cp_cuts(d: dict, f_ghz: float | None = None) -> dict:
     for j, ph in enumerate(phis):
         out[float(ph)] = (ang, 20 * np.log10(np.abs(co[:, j]) / ref + 1e-15), 20 * np.log10(np.abs(cr[:, j]) / ref + 1e-15))
     return {"f_ghz": float(ff["f_ghz"]), "sense": "RHCP" if co_is_r else "LHCP", "cuts": out}
+
+
+def dish_efficiency(d: dict, fD: float, f_ghz: float | None = None, span_lambda: float = 1.0) -> dict:
+    """Aperture efficiency of a prime-focus dish of this f/D lit by the feed (feed-alone run): circular co-polar
+    cuts φ = 0° and 90° as the two planes of FeedLab's BOR formula, each referred to its phase on the axis, best
+    focus found by scanning along the axis (PHASEPAT). Returns eta (0-1), the focus from the aperture (mm, + = in
+    front) and the parts."""
+    from .efficiency import dish_efficiency as _eff, phase_center_by_efficiency
+    from .patterns import Pattern
+    ffs = d.get("ff") or []
+    f0 = float(f_ghz or d["meta"]["f0_ghz"])
+    ff = min(ffs, key=lambda x: abs(float(x["f_ghz"]) - f0))
+    th = np.asarray(ff["theta"], float)
+    phis = list(np.asarray(ff["phis"], float))
+    Et, Ep = _c(ff, "Et"), _c(ff, "Ep")
+    er, el = circular(Et, Ep)
+    co = er if np.abs(er[0]).mean() >= np.abs(el[0]).mean() else el
+    i0 = int(np.argmin([abs(p - 0.0) for p in phis]))
+    i90 = int(np.argmin([abs(p - 90.0) for p in phis]))
+    A = co[:, i0] * np.exp(-1j * np.angle(co[0, i0]))
+    B = co[:, i90] * np.exp(-1j * np.angle(co[0, i90]))
+    pat = Pattern(th, A, B)
+    dz, eta = phase_center_by_efficiency(pat, float(fD), span_lambda=span_lambda, step=0.01)
+    e = _eff(pat.shifted(dz), float(fD))
+    lam = 299.792458 / float(ff["f_ghz"])
+    return {"eta": float(eta), "focus_mm": float(dz * lam), "spill": e.spillover, "illum": e.illumination,
+            "phase": e.phase, "edge_db": e.edge_taper_db, "f_ghz": float(ff["f_ghz"]), "fD": float(fD)}

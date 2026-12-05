@@ -268,3 +268,81 @@ _BUILD = r'''def build(sim_path):
     return dict(FDTD=FDTD, CSX=CSX, port=port, nf2ff=nf2ff, unit=unit, info=info, Z_AP=L, loads=loads,
                 Z_REF=float(DSH["z_focus"]) if DSH else L)
 '''
+
+
+def dish_payload(feed: SeptumFeed, D_mm: float, fD: float, focus_mm: float = 0.0, struts_n: int = 0,
+                 strut_w_mm: float = 0.0, strut_mat: str = "none", strut_angle0: float = 45.0) -> dict:
+    """The dish in front of the septum feed (openems_sim.dish_payload on the feed's outline). The phase centre of the
+    septum feeds is close to the aperture (OM6AA: ±2 cm at 23 cm; W1GHZ: 0 λ for the bare square feed)."""
+    from types import SimpleNamespace
+    from .openems_sim import dish_payload as _dp
+    g = SimpleNamespace(z_aperture=feed.length, outer_radius=feed.outer_radius)
+    return _dp(g, D_mm, fD, focus_mm, struts_n, strut_w_mm, strut_mat, strut_angle0)
+
+
+def create_jobs(feed: SeptumFeed, cfg: DeepConfig, label: str = "", ports=(1, 2), project: dict | None = None) -> list:
+    """One job per port in FeedLab's openEMS work folder (same job.json as the other feeds: the tab «Full-wave
+    openEMS» follows and opens them)."""
+    import dataclasses
+    import time
+    from . import openems_local
+    out = []
+    for port in ports:
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        name = openems_local._slug(f"{stamp}_septum_{feed.kind}_{feed.f_ghz:g}GHz_p{port}_{label}")
+        jd = openems_local.work_dir() / name
+        i = 1
+        while jd.exists():
+            jd = openems_local.work_dir() / f"{name}_{i}"
+            i += 1
+        c = dataclasses.replace(cfg, excite_port=int(port), label=f"{label or feed.kind} porta {port}",
+                                openems_root=openems_local.find_install().root or "")
+        script = make_script(feed, jd, c)
+        meta = {"label": c.label, "study": "septum", "kind": f"septum_{feed.kind}", "f_ghz": feed.f_ghz,
+                "created": time.time(), "script": script.name, "cells_per_lambda": c.cells_per_lambda,
+                "params": {"size": feed.size, "length": feed.length, "port": port}, "project": project or {}}
+        (jd / "job.json").write_text(json.dumps(meta, indent=1, default=str))
+        out.append(jd)
+    return out
+
+
+def scripts_zip(feed: SeptumFeed, cfg: DeepConfig) -> bytes:
+    """Both ports' scripts + a runner for another PC (python run_both.py)."""
+    import dataclasses
+    import io
+    import tempfile
+    import zipfile
+    buf = io.BytesIO()
+    with tempfile.TemporaryDirectory() as td, zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for port in (1, 2):
+            d = Path(td) / f"porta{port}"
+            p = make_script(feed, d, dataclasses.replace(cfg, excite_port=port), name=f"sim_septum_{feed.kind}.py")
+            z.write(p, f"porta{port}/{p.name}")
+            z.write(d / "feed.json", f"porta{port}/feed.json")
+        z.writestr("run_both.py", _RUN_BOTH.replace("@@NAME@@", f"sim_septum_{feed.kind}.py"))
+        z.writestr("LEGGIMI.txt", _README.format(kind=feed.kind, f=feed.f_ghz * 1000, cells=cfg.cells_per_lambda,
+                                                 dish="sì" if cfg.dish else "no"))
+    return buf.getvalue()
+
+
+_RUN_BOTH = r'''# Runs the septum feed with port 1 fed, then with port 2 fed (RHCP and LHCP). python -u run_both.py
+import os, subprocess, sys
+here = os.path.dirname(os.path.abspath(__file__))
+for d in ("porta1", "porta2"):
+    print("==", d, flush=True)
+    subprocess.run([sys.executable, "-u", "@@NAME@@"], cwd=os.path.join(here, d), check=True)
+print("done: porta1/results.json and porta2/results.json -> FeedLab LSC, tab Feed septum", flush=True)
+'''
+
+_README = """FeedLab LSC - feed septum {kind}, {f:.1f} MHz, openEMS
+Mesh: {cells} celle/lambda nel feed. Parabola nel modello: {dish}.
+
+porta1/  porta 1 alimentata, porta 2 chiusa su 50 ohm (una polarizzazione circolare)
+porta2/  porta 2 alimentata, porta 1 chiusa su 50 ohm (l'altra polarizzazione)
+
+Avvio:      python -u run_both.py        (oppure python -u sim_septum_{kind}.py in ogni cartella)
+Anteprima:  python sim_septum_{kind}.py --preview   (modello in AppCSXCAD, senza simulare)
+Risultati:  results.json in ogni cartella: caricali in FeedLab LSC, scheda «Feed septum» (S11, isolamento,
+            rapporto assiale, diagrammi RHCP/LHCP) o «Full-wave openEMS» (feed + parabola, G/T).
+Serve openEMS >= 0.0.36 con i binding Python (numpy, h5py).
+"""

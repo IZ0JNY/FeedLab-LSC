@@ -263,10 +263,12 @@ def check(feed: SeptumFeed) -> list[str]:
     if feed.probe_z + 0.5 * con.flange > feed.steps[0][0]:
         w.append("la flangia del connettore va oltre il tratto a tutta altezza del setto")
     if feed.shape == "round":
-        flat = 2 * math.sqrt(max(0.0, (feed.half + feed.wall) ** 2 - (feed.half + feed.wall - 0.3) ** 2))
-        if flat < 0.5 * con.flange:
-            w.append(f"tubo stretto per la flangia {con.flange:g} mm: serve una base piana (piastrina sagomata) "
-                     "o un connettore a flangia piccola")
+        R, half = feed.half + feed.wall, 0.5 * con.flange
+        gap = R - math.sqrt(max(R * R - half * half, 0.0))
+        if gap > 0.3:                                # as in the «Coaxial input» tab: a note, not an error
+            feed.notes.append(f"La flangia piana appoggia su un tubo Ø {2 * R:.0f} mm: agli angoli resta una luce di "
+                              f"{gap:.2f} mm. Spiana una piccola sede, oppure metti sotto la flangia una piastrina "
+                              "sagomata o un po' di stagno, così il connettore non si storce stringendo le viti.")
     return w
 
 
@@ -320,15 +322,15 @@ def summary(feed: SeptumFeed) -> list[tuple[str, str]]:
     """Main dimensions for tables (label, value)."""
     lam = feed.lam0
     rows = [("Frequenza", f"{feed.f_ghz * 1000:.1f} MHz (λ {lam:.1f} mm)"),
-            ("Guida", f"{'lato' if feed.shape == 'square' else 'Ø'} interno {feed.size:.1f} mm "
+            ("Guida", f"{'lato interno' if feed.shape == 'square' else 'Ø interno'} {feed.size:.1f} mm "
                       f"({feed.size / lam:.3f} λ), parete {feed.wall:g} mm"),
             ("Lunghezza interna", f"{feed.length:.1f} mm (setto {feed.septum_len:.1f} + guida libera {feed.front:.1f})"),
-            ("Setto", f"lamiera {feed.septum_t:g} mm, {len(feed.steps)} tratti"),
+            ("Setto", f"lamiera {feed.septum_t:g} mm, {len(feed.steps)} gradini"),
             ("Sonde", f"{feed.connector}, Ø {feed.probe_diam:g} mm, lunghe {feed.probe_len:.1f} mm, "
-                      f"a {feed.probe_z:.1f} mm dal fondo"),
+                      f"distanza dal fondo {feed.probe_z:.1f} mm"),
             ("Taglio guida", f"{feed.cutoff_ghz * 1000:.0f} MHz")]
     for i, (L, h) in enumerate(feed.steps):
-        rows.append((f"Tratto {i + 1}", f"lungo {L:.1f} mm, alto {h:.1f} mm"))
+        rows.append((f"Gradino {i + 1}", f"{L:.1f} × {h:.1f} mm (lunghezza × altezza)"))
     if feed.choke is not None:
         c = feed.choke
         rows.append(("Choke", f"Ø {c.diam:.1f} mm, profondo {c.depth:.1f} mm, bordo {c.setback:.1f} mm dietro la bocca"))

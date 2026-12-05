@@ -74,8 +74,10 @@ class DishField:
         return Et * math.cos(p) - Ep * math.sin(p), Et * math.sin(p) + Ep * math.cos(p)
 
     def circular(self) -> tuple[np.ndarray, np.ndarray]:
-        """RHCP and LHCP components (IEEE, wave leaving the antenna, e^{jωt}): E_R = (Eθ − jEφ)/√2, E_L = (Eθ + jEφ)/√2."""
-        return (self.Et - 1j * self.Ep) / math.sqrt(2), (self.Et + 1j * self.Ep) / math.sqrt(2)
+        """RHCP and LHCP components (IEEE, wave leaving the antenna, e^{jωt} as openEMS: its DFT uses e^{−jωt}):
+        RHCP turns from θ̂ to φ̂ (right hand around r̂), θ̂ − jφ̂, so E_R = (Eθ + jEφ)/√2 and E_L = (Eθ − jEφ)/√2.
+        (Before 5/12/2026 the two were swapped.)"""
+        return (self.Et + 1j * self.Ep) / math.sqrt(2), (self.Et - 1j * self.Ep) / math.sqrt(2)
 
     def plane_cut(self, phi_deg: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Whole plane through the beam: angle −180..180 (negative side = phi + 180), Ludwig-3 co and cross."""
@@ -237,10 +239,12 @@ def analyze(r: DeepResult, partner: DeepResult | None = None) -> dict:
     elif partner is not None and partner.sphere is not None:
         df2 = dish_frame(partner.sphere, partner.sphere.Pacc)
         cp = {}
-        for sense in ("R", "L"):
-            c = combine_cp(df, df2, sense)
+        for phase in ("R", "L"):
+            c = combine_cp(df, df2, phase)
             ER, EL = c.circular()
             ar = axial_ratio_db(ER, EL)
+            # the sense of the beam, from the field (the dish reverses the sense of the feed)
+            sense = "R" if abs(ER[0, 0]) >= abs(EL[0, 0]) else "L"
             co, cr = (ER, EL) if sense == "R" else (EL, ER)
             gco = 4 * math.pi * np.abs(co) ** 2 / (2 * ETA0) / c.pacc
             cp[sense] = {"ar_axis_db": float(ar[0, 0]), "gain_co_dbi": float(10 * math.log10(gco.max())),
