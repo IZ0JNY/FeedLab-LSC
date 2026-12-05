@@ -1,9 +1,8 @@
 """«Sostieni FeedLab LSC»: PayPal donation box and buttons (free amount + sponsor tiers named after feed metals).
 
 Used by the Credits window and by tools/release_notes_donate.py (which loads this file directly, so it must
-import only the standard library). The PayPal account is never written in the repository: it comes from
-the FEEDLAB_PAYPAL environment variable or from feedlab/paypal.txt, written by the release build from the
-PAYPAL_ACCOUNT repository variable. No account = no buttons.
+import only the standard library). The PayPal account is DEFAULT_ACCOUNT; the FEEDLAB_PAYPAL environment variable
+or feedlab/paypal.txt (written by the release build from the PAYPAL_ACCOUNT repository variable) override it.
 """
 from __future__ import annotations
 
@@ -38,6 +37,11 @@ TIERS_EN = "Choose a level, then press the button:"
 SPONSORS_URL = "https://github.com/IZ0JNY/FeedLab-LSC/blob/main/SPONSORS.md"
 
 
+# Ivan's PayPal account (Ivan, 2026-12-05: the box must show up without setting anything on GitHub). FEEDLAB_PAYPAL
+# or feedlab/paypal.txt (written by the build from the PAYPAL_ACCOUNT repository variable) still override it.
+DEFAULT_ACCOUNT = "ivan.decesaris@gmail.com"
+
+
 def account() -> str:
     acc = os.environ.get("FEEDLAB_PAYPAL", "").strip()
     if not acc:
@@ -45,7 +49,7 @@ def account() -> str:
             acc = Path(__file__).with_name("paypal.txt").read_text(encoding="utf-8").strip()
         except OSError:
             acc = ""
-    return acc
+    return acc or DEFAULT_ACCOUNT
 
 
 def url(amount: int | None, acc: str | None = None) -> str:

@@ -296,10 +296,11 @@ def _phase_centre_mm(sections: tuple, f0: float, fD: float, blk: float) -> float
     return float(pc * wavelength_mm(f0))
 
 
-def dish_option(S, geo, dish, key: str = "oems_dish") -> tuple[dict, bool]:
+def dish_option(S, geo, dish, key: str = "oems_dish", default: bool = False) -> tuple[dict, bool]:
     """FeedLab LSC, option «Feed + parabola»: the prime-focus dish and its struts in the same model as the feed
-    (Bill KB2SA). Returns (openems_sim.dish_payload or {}, both probes)."""
-    on = st.checkbox("Feed + parabola nello stesso modello", False, key=key,
+    (Bill KB2SA). Returns (openems_sim.dish_payload or {}, both probes). default=True in the «⑥ Feed+Dish
+    simulation» sub-tab: the 3D dish + feed and the feed position are shown at once (Ivan, 2026-12-05)."""
+    on = st.checkbox("Feed + parabola nello stesso modello", default, key=key,
                      help="simula il feed davanti alla parabola, con i supporti: si vede l'interazione tra feed e "
                           "parabola (guadagno, isolamento S12, rapporto assiale, lobo) che l'analisi del solo feed non "
                           "vede. Richiesta di Bill KB2SA. Molto più lunga del solo feed")
@@ -343,8 +344,8 @@ def dish_option(S, geo, dish, key: str = "oems_dish") -> tuple[dict, bool]:
                          help="una simulazione per sonda: insieme danno la polarizzazione circolare (rapporto "
                               "assiale) come con l'ibrido a 90°. S12 (isolamento) c'è già con una sola")
     pay = openems_sim.dish_payload(geo, dish.D_mm, dish.fD, float(foc), n_st, w_st, mat)
-    notes = [i18n.tr("Parabola Ø {D:g} mm, f/D {fD:.3f} (f = {f:.0f} mm), modellata piena e in metallo perfetto.").format(
-        D=dish.D_mm, fD=dish.fD, f=pay["f"])]
+    notes = [i18n.tr("Parabola Ø {D:g} cm, f/D {fD:.3f} (f = {f:.1f} cm), modellata piena e in metallo perfetto.").format(
+        D=round(dish.D_mm / 10.0, 1), fD=dish.fD, f=pay["f"] / 10.0)]
     if getattr(dish, "surface", "solid") == "mesh":
         notes.append(i18n.tr("La rete non è nel modello: il passaggio di potenza attraverso le maglie lo aggiunge "
                              "l'analisi rapida."))
@@ -352,7 +353,12 @@ def dish_option(S, geo, dish, key: str = "oems_dish") -> tuple[dict, bool]:
     st.caption(" ".join(notes))
     with st.expander("🧊 Modello 3D: parabola + feed", expanded=True):
         from feedlab import dish_fullwave
-        st.plotly_chart(dish_fullwave.model_figure(geo, pay, height=460), width="stretch", key=f"{key}_3d")
+        _mesh = getattr(dish, "surface", "solid") == "mesh"
+        st.plotly_chart(dish_fullwave.model_figure(geo, pay, height=460, mesh_surface=_mesh), width="stretch",
+                        key=f"{key}_3d")
+        if _mesh:
+            st.caption(i18n.tr("In openEMS la rete è simulata come superficie piena; la perdita della rete (Otoshi) si "
+                               "aggiunge dopo nel G/T."))
         st.caption(i18n.tr("Il modello che va in simulazione: feed col fondo e le sonde, parabola, supporti e il fuoco "
                            "(punto rosso). Per spostare il feed cambia «Posizione del feed»: + avvicina il fuoco alla "
                            "parabola rispetto all'apertura, − lo porta dentro il feed."))
@@ -462,7 +468,7 @@ def _new_section(S, geo, dish):
             plan.append((f"{cl} {i18n.tr('celle/λ')}" if mode != "Singola simulazione" else "", geo, cfg_for(cl)))
     if dish_pay:                                 # feed + dish: say it in the name; one run per probe for CP
         import dataclasses as _dc
-        tag = f"feed + {i18n.tr('parabola')} {dish.D_mm:g} mm"
+        tag = f"feed + {i18n.tr('parabola')} {dish.D_mm / 10:g} cm"
         if both:
             plan = [(" · ".join(x for x in (lab, tag, f"{i18n.tr('sonda')} {k}") if x), g,
                      _dc.replace(cf, excite_port=k)) for lab, g, cf in plan for k in (1, 2)]
@@ -591,7 +597,7 @@ def _dish_inputs(S, dish, geo):
     with st.expander("Parabola e ricevitore per l'analisi", expanded=False):
         c = st.columns(4, vertical_alignment="bottom")
         kind = c[0].selectbox("Tipo", ["offset", "prime"], index=0 if dish.kind == "offset" else 1, key="da_kind")
-        D = c[1].number_input("D (mm)", 50.0, 20000.0, float(dish.D_mm), key="da_D")
+        D = 10.0 * c[1].number_input("D (cm)", 5.0, 2000.0, round(float(dish.D_mm) / 10.0, 1), key="da_Dcm")
         fD = c[2].number_input("f/D (equivalente per offset)", 0.2, 2.0, float(dish.fD), 0.01, key="da_fD")
         elev = c[3].slider("Elevazione °", 1, 90, 30, key="da_el")
         c = st.columns(4, vertical_alignment="bottom")
@@ -866,8 +872,8 @@ def _dish_view(S, results, done, spec):
     if len(analyses) > 1:
         label = st.selectbox("Dettagli di", [x[0] for x in analyses], key="oems_dish_pick")
         label, r, a = next(x for x in analyses if x[0] == label)
-    st.markdown(i18n.tr("**Feed + parabola** · Ø {D:g} mm, f/D {fD:.3f}, fuoco a {foc:+.1f} mm dall'apertura del feed, "
-                        "{f:g} GHz.").format(D=a["D_mm"], fD=a["fD"], foc=a["focus_mm"] or 0.0, f=a["f_ghz"]))
+    st.markdown(i18n.tr("**Feed + parabola** · Ø {D:g} cm, f/D {fD:.3f}, fuoco a {foc:+.1f} mm dall'apertura del feed, "
+                        "{f:g} GHz.").format(D=round(a["D_mm"] / 10.0, 1), fD=a["fD"], foc=a["focus_mm"] or 0.0, f=a["f_ghz"]))
     c = st.columns(4)
     c[0].metric("Guadagno", f"{a['gain_dbi']:.2f} dBi", help="4π·U / potenza accettata dalla sonda, tutta l'antenna")
     c[1].metric("Efficienza d'apertura", f"{100 * a['eta_ap']:.1f} %")

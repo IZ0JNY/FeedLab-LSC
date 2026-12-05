@@ -99,7 +99,7 @@ def dish_from_offset_tv(long_axis: float, short_axis: float, depth: float) -> Di
     r = reflector.offset_from_tv_measurements(long_axis, short_axis, depth)
     g = r["geometry"]
     return Dish("offset", short_axis, g.fD_equiv, r["f"],
-                note=f"f={r['f']:.1f} mm, stringa inferiore {r['bottom_string']:.1f} mm, superiore {r['top_string']:.1f} mm, "
+                note=f"f={r['f'] / 10:.1f} cm, stringa inferiore {r['bottom_string'] / 10:.1f} cm, superiore {r['top_string'] / 10:.1f} cm, "
                      f"illuminazione {g.psi_L:.1f}°…{g.psi_U:.1f}°, puntamento feed {g.feed_pointing():.1f}° dall'asse")
 
 
