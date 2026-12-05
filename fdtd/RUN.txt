@@ -1,1 +1,1 @@
-verify_dish.py 1900 2 16 35
+optimize_septum.py --kind om6aa --budget 160 --hours 5.3

@@ -218,7 +218,23 @@ def analyze(r: DeepResult, partner: DeepResult | None = None) -> dict:
         U = float((np.abs(ff.Et[k]) ** 2 + np.abs(ff.Ep[k]) ** 2).max())
         gb.append({"f_ghz": ff.f_ghz, "gain_dbi": 10 * math.log10(4 * math.pi * U / (2 * ETA0) / ff.Pacc)})
     out["gain_band"] = gb
-    if partner is not None and partner.sphere is not None:
+    if (r.config or {}).get("septum"):
+        # septum feed: each port radiates one circular polarisation by itself (no hybrid): the run and its partner
+        # give the two senses directly
+        cp = {}
+        for run, fld in ((r, df), (partner, None)):
+            if run is None or run.sphere is None:
+                continue
+            fld = fld or dish_frame(run.sphere, run.sphere.Pacc)
+            ER, EL = fld.circular()
+            sense = "R" if abs(ER[0, 0]) >= abs(EL[0, 0]) else "L"
+            co, cr = (ER, EL) if sense == "R" else (EL, ER)
+            gco = 4 * math.pi * np.abs(co) ** 2 / (2 * ETA0) / fld.pacc
+            cp[sense] = {"ar_axis_db": float(axial_ratio_db(ER, EL)[0, 0]), "gain_co_dbi": float(10 * math.log10(gco.max())),
+                         "ar": axial_ratio_db(ER, EL), "field": fld, "port": int((run.config or {}).get("excite_port") or 1),
+                         "xpd_db": float(20 * np.log10(np.abs(co[0, 0]) / max(np.abs(cr[0, 0]), 1e-30)))}
+        out["cp"] = cp
+    elif partner is not None and partner.sphere is not None:
         df2 = dish_frame(partner.sphere, partner.sphere.Pacc)
         cp = {}
         for sense in ("R", "L"):
@@ -241,8 +257,9 @@ def same_model(a: DeepResult, b: DeepResult) -> bool:
         return False
     if int(ca.get("excite_port") or 1) == int(cb.get("excite_port") or 1):
         return False
-    keys = ("dish", "cells_per_lambda", "air_cells_per_lambda", "f_lo", "f_hi")
-    return all(ca.get(k) == cb.get(k) for k in keys) and a.geometry.get("polys") == b.geometry.get("polys")
+    keys = ("dish", "cells_per_lambda", "air_cells_per_lambda", "f_lo", "f_hi", "septum")
+    return (all(ca.get(k) == cb.get(k) for k in keys) and a.geometry.get("polys") == b.geometry.get("polys")
+            and a.geometry.get("septum") == b.geometry.get("septum"))
 
 
 # ------------------------------------------------------------------ 3D view of the model (feed + dish + struts)
