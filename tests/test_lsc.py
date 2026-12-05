@@ -18,7 +18,7 @@ def test_bands_and_free_range():
 
 @pytest.mark.parametrize("f", BANDS)
 def test_sheet_wall_and_backshort(f):
-    assert 1.0 <= geometry.wall_default(f) <= 2.0
+    assert geometry.wall_default(f) == 2.5           # Ivan 5/12/2026: 2.5 mm sheet on every band
     g = geometry.build("ve4ma", f, fD=0.4)
     assert g.params["wall"] == geometry.wall_default(f)
     assert g.params["backshort"] is True and g.params["flange_thickness"] == geometry.backshort_default(f)
@@ -241,5 +241,5 @@ def test_free_frequency_up_to_9500_mhz(kind, fD, f):
     """Ivan 4/12/2026: any frequency up to 9.5 GHz (e.g. 8400 MHz), still sheet metal and coaxial output."""
     assert F_MIN_GHZ <= f <= F_MAX_GHZ
     g = geometry.build(kind, f, fD=fD)
-    assert g.params["wall"] == geometry.wall_default(f) == 1.0
+    assert g.params["wall"] == geometry.wall_default(f) == 2.5
     assert g.coax is not None and g.coax.connector == "SMA"
