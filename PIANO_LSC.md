@@ -1,12 +1,22 @@
-# FeedLab LSC: piano di lavoro
+# FeedLab LSCX: piano di lavoro
 
-FeedLab LSC è la versione di FeedLab per le bande EME basse: **L, S e C** (23, 13, 9 e 6 cm, 1,2–6 GHz).
+FeedLab LSCX è la versione di FeedLab per le bande EME basse: **L, S e C** (23, 13, 9 e 6 cm, 1,2–6 GHz).
 Il nome e le decisioni qui sotto sono di Ivan IZ0JNY (4 dicembre 2026).
+
+## FeedLab LSCX e 3 cm (Ivan, 5 dicembre 2026)
+
+- Nome nuovo: **FeedLab LSCX** (file e installer `FeedLab-LSCX-…`). Stesso AppId dell'installer e stesse cartelle dei
+  dati (`Documenti\FeedLab-LSC`, `%APPDATA%\FeedLab-LSC`), così chi aveva FeedLab LSC aggiorna senza perdere nulla.
+- Banda **3 cm, 10368 MHz** (frequenza libera fino a 10500 MHz). Da 10000 MHz il programma **diventa FeedLab, ma solo
+  per i 10 GHz** (FeedLab 1.1.0): i feed di FeedLab compaiono **solo** lì; uscite **WR-75 e WR-90** (niente SMA né N,
+  Ivan 5/12/2026); schede di montaggio e piastrina λ/4, opzioni CNC, file di produzione, stima CNC e officine CNC come in FeedLab 1.1.0 (codice
+  portato da FeedLab 1.1.0 con `git merge-file` sui moduli comuni). Niente da 24 GHz in su.
+- Fonti e bibliografia possono includere i 10 GHz.
 
 ## Decisioni
 
 - **Progetto separato** da FeedLab (10–134 GHz): repository, versioni, release, installer e cartella di
-  installazione propri. Una modifica a FeedLab non obbliga a rifare FeedLab LSC, e viceversa.
+  installazione propri. Una modifica a FeedLab non obbliga a rifare FeedLab LSCX, e viceversa.
 - Il repository parte da una copia di FeedLab 1.0.3+ (main del 4/12/2026, commit `947e232`) **con tutta la
   storia**. Le correzioni comuni (per esempio un bug nei diagrammi) si portano a mano da un progetto all'altro
   con `git cherry-pick`, solo quando servono. Niente codice condiviso che leghi i due programmi.
@@ -70,7 +80,7 @@ darebbe 14 mm).
 ## Fasi
 
 1. **Base LSC e feed simmetrici** (W2IMU, VE4MA, Chaparral)
-   - identità: nome «FeedLab LSC», versione, AppId/cartella dell'installer **diversi da FeedLab** (devono
+   - identità: nome «FeedLab LSCX», versione, AppId/cartella dell'installer **diversi da FeedLab** (devono
      convivere sullo stesso PC), AppImage, README, manuali;
    - bande 23/13/9/6 cm e frequenza libera 1,2–6 GHz (oggi l'app accetta 10–140 GHz);
    - lista feed ridotta ai feed LSC; spessore parete da lamiera;

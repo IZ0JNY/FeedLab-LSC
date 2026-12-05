@@ -1,4 +1,4 @@
-"""FeedLab LSC (23/13/9/6 cm): bands, sheet wall, coaxial probe input with the connector holes, custom dish with
+"""FeedLab LSCX (23/13/9/6 cm): bands, sheet wall, coaxial probe input with the connector holes, custom dish with
 wire mesh."""
 import math
 
@@ -11,9 +11,28 @@ BANDS = [1.296, 2.32, 2.304, 3.4, 5.76]
 
 
 def test_bands_and_free_range():
-    assert sorted(HAM_BANDS_GHZ.values()) == sorted(BANDS)
-    assert (F_MIN_GHZ, F_MAX_GHZ) == (1.2, 9.5)
+    assert sorted(HAM_BANDS_GHZ.values()) == sorted(BANDS + [10.368])          # FeedLab LSCX: + 3 cm
+    assert (F_MIN_GHZ, F_MAX_GHZ) == (1.2, 10.5)
     assert set(geometry.FEED_TYPES) == {"w2imu", "ve4ma", "chaparral", "kb2sa"}
+    for f in BANDS + [9.5]:
+        assert geometry.feed_types(f) is geometry.FEED_TYPES
+
+
+def test_3cm_is_feedlab():
+    """3 cm (Ivan 5/12/2026): FeedLab 1.1.0's feeds, only there; WR + plate, never a coaxial probe; machined wall."""
+    assert set(geometry.feed_types(10.368)) == {"open_circular", "w2imu", "w2imu_oe2igl", "large_w2imu", "skobelev",
+                                                "pickett_potter", "ve4ma", "chaparral", "axial_corrugated", "iz0jny"}
+    assert geometry.feed_types(10.0) is geometry.FEED_TYPES_X and geometry.feed_types(10.45) is geometry.FEED_TYPES_X
+    g = geometry.build("w2imu", 10.368, fD=0.6)
+    assert getattr(g, "coax", None) is None and g.params["wall"] == geometry.wall_default(10.368) == 2.0
+    for kind in geometry.FEED_TYPES_X:                   # every 3 cm feed, the corrugated one too: no probe
+        g = geometry.build(kind, 10.368, fD=0.6)
+        assert getattr(g, "coax", None) is None, kind
+    lau = probe.design(10.368, 20.0, "N")
+    assert any("al limite" in w for w in lau.warnings)
+    for f in BANDS:
+        assert not set(geometry.FEED_TYPES_X) - set(geometry.FEED_TYPES) & \
+            {c.kind for c in wizard.recommend(wizard.dish_from_prime(2400, 0.4), f, quick_sim=False)}
 
 
 @pytest.mark.parametrize("f", BANDS)

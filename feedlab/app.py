@@ -40,7 +40,7 @@ st = i18n.wrap(_st)
 
 from feedlab import (app_openems, cad, dishes, drawing, efficiency, explore, materials, plate, geometry, modematch, noise, openems_local, openems_sim, patterns, tolerance,
                      reflector, wizard)
-from feedlab.waveguide import F_MAX_GHZ, F_MIN_GHZ, HAM_BANDS_GHZ, wavelength_mm
+from feedlab.waveguide import F_MAX_GHZ, F_MIN_GHZ, HAM_BANDS_GHZ, is_x_band, wavelength_mm
 
 S = st.session_state
 
@@ -53,7 +53,7 @@ def _fragment(fn):
 if "lang" not in S:
     S.lang = i18n.default_lang()
 i18n.set_lang(S.lang)
-st.set_page_config(page_title="FeedLab LSC — feed per parabole a 23, 13, 9 e 6 cm", page_icon="📡", layout="wide")
+st.set_page_config(page_title="FeedLab LSCX — feed per parabole a 23, 13, 9, 6 e 3 cm", page_icon="📡", layout="wide")
 from feedlab import beta as _beta
 _bst = _beta.status()
 if _bst["expiry"]:                                 # 30-day test builds only (off since 0.4.15)
@@ -97,6 +97,8 @@ WORK = Path(tempfile.gettempdir()) / "feedlab_work"
 WORK.mkdir(exist_ok=True)
 
 BANDS = {f"{v * 1000:.0f} MHz ({k})": v for k, v in HAM_BANDS_GHZ.items()}
+# outputs of a 3 cm feed: WR-75 or WR-90 as FeedLab 1.1.0 (Ivan 5/12/2026: «Niente SMA per i 10 GHz»)
+X_OUTPUTS = {"WR-75": "WR-75", "WR-90": "WR-90"}
 
 
 # ---------------------------------------------------------------- helpers
@@ -869,21 +871,31 @@ def _diag_dialog():
 
 
 with st.sidebar:
-    st.title(f"📡 FeedLab LSC {feedlab.__version__}")
-    st.subheader("Progettazione di feed per parabole a 23, 13, 9 e 6 cm")
-    st.caption("1,2–9,5 GHz · Software progettato da Ivan IZ0JNY")
+    st.title(f"📡 FeedLab LSCX {feedlab.__version__}")
+    st.subheader("Progettazione di feed per parabole a 23, 13, 9, 6 e 3 cm")
+    st.caption("1,2–10,5 GHz · Software progettato da Ivan IZ0JNY")
     _bands = list(BANDS) + ["Altra frequenza…"]
     band = st.selectbox("Banda", _bands, index=None, placeholder="Seleziona frequenza", key="band_sel")
     if band is None:
         S.f_ghz = None
     elif band == "Altra frequenza…":
-        # any frequency 1200-9500 MHz, also a non-standard one (Ivan: «tipo 8400 MHz»)
+        # any frequency 1200-10500 MHz, also a non-standard one (Ivan: «tipo 8400 MHz»)
         S.f_ghz = st.number_input("Frequenza (MHz)", F_MIN_GHZ * 1000, F_MAX_GHZ * 1000,
                                   float(S.get("f_other_mhz") or 1296.0), 1.0, format="%.1f", key="f_other_mhz",
-                                  help="qualsiasi frequenza da 1200 a 9500 MHz, anche fuori dalle bande "
-                                       "(es. 8400 MHz)") / 1000.0
+                                  help="qualsiasi frequenza da 1200 a 10500 MHz, anche fuori dalle bande "
+                                       "(es. 8400 MHz); da 10000 MHz il programma lavora come FeedLab") / 1000.0
     else:
         S.f_ghz = BANDS[band]
+    _X = is_x_band(S.f_ghz)       # 3 cm: FeedLab mode (Ivan 5/12/2026), only for that band
+    if S.get("feed_kind") and S.f_ghz and S.feed_kind not in geometry.feed_types(S.f_ghz):
+        S.feed_kind = None                           # FeedLab's feeds only on 3 cm, the LSC ones only on 23-6 cm
+    if _X:
+        if S.get("x_out") not in X_OUTPUTS:
+            S["x_out"] = "WR-90"
+        st.radio("Uscita del feed", list(X_OUTPUTS), key="x_out", horizontal=True,
+                 format_func=lambda k: X_OUTPUTS[k],
+                 help="a 10 GHz il programma lavora come FeedLab 1.1.0: il feed esce in guida WR-90 o WR-75, con "
+                      "piastrina λ/4 di adattamento, montaggio e file per la CNC")
     _of = S.get("overrides_f")
     if S.f_ghz and _of and abs(S.f_ghz - _of) > 0.005 * _of:
         # another band: the dimensions of the old one (an opened project, the user's edits) never stay with the new
@@ -891,7 +903,7 @@ with st.sidebar:
         _had = any((S.get("overrides") or {}).values()) or S.get("proj_loaded") or S.get("wall") or S.get("base_t")
         S["overrides"] = {}
         S["wall"], S["base_t"] = None, None
-        _pre = tuple(f"{p_}_{k_}_" for p_ in ("in", "lab") for k_ in geometry.FEED_TYPES)   # dimension fields
+        _pre = tuple(f"{p_}_{k_}_" for p_ in ("in", "lab") for k_ in {**geometry.FEED_TYPES, **geometry.FEED_TYPES_X})   # dimension fields
         for _k in [k_ for k_ in list(S.keys()) if str(k_).startswith(_pre)] + \
                 ["wall_in", "base_t_in", "pdf", "step", "stl"]:
             S.pop(_k, None)
@@ -917,7 +929,7 @@ with st.sidebar:
         st.markdown(f"**Parabola:** {'offset' if d.kind == 'offset' else i18n.tr('primo fuoco')} · D {d.D_mm / 10:.0f} cm · "
                     f"f/D{' eq.' if d.kind == 'offset' else ''} {d.fD:.3f} · apertura {d.opening_deg:.1f}°")
     if S.feed_kind:
-        st.markdown(f"**Feed:** {geometry.FEED_TYPES[S.feed_kind]}")
+        st.markdown(f"**Feed:** {geometry.feed_name(S.feed_kind)}")
     if S.get("proj_loaded"):                         # where the dimensions come from, always visible
         st.info(_T("📂 Quote dal progetto aperto ({name}, {f:g} GHz). Cambiando banda il feed viene riprogettato "
                    "per la nuova frequenza.", name=S["proj_loaded"]["name"], f=S["proj_loaded"]["f"]))
@@ -942,7 +954,7 @@ with st.sidebar:
     geometry.MOUNT.clear()                           # nothing of a previous design's drilling may survive
     geometry.MOUNT.update({"wg": None, "system": "metric", "pol": "V", "plate_screw": None, "plate_t": None},
                           **(S.get("mount_cfg") or {}))
-    # FeedLab LSC: coaxial probe input, chosen in the «Ingresso coassiale» tab (connector N/SMA, 1 or 2 probes)
+    # FeedLab LSCX: coaxial probe input, chosen in the «Ingresso coassiale» tab (connector N/SMA, 1 or 2 probes)
     if S.get("coax_flange") == "custom":
         from feedlab.probe import CUSTOM_KEYS as _ck
         S["coax_custom"] = {k: S[f"coax_cu_{k}"] for k in _ck
@@ -961,18 +973,10 @@ with st.sidebar:
     # rectangular waveguide the feed is screwed to (through the λ/4 plate): the usual ones for the band
     # (10 GHz WR-90 or WR-75, 24 GHz WR-42, 47 GHz WR-22 or WR-19 …). It drives the matching plate, the flange
     # drilling and the square base.
-    # FeedLab LSC: coaxial output only (Ivan), also on the free frequencies up to 9.5 GHz where WR-90/WR-112 exist
-    _wgs = _sug(S.f_ghz) if S.f_ghz and S.f_ghz > F_MAX_GHZ + 1e-9 else []
-    _round = bool(_wgs) and all(_fl.FLANGES.get(w) is not None and _fl.FLANGES[w].shape == "round" for w in _wgs)
-    if _round:                                    # from 47 GHz: round MIL flanges (UG-383/385/387)
-        _wr_label = "Guida d'onda, flangia rotonda"
-        _wr_help = ("guida WR con flangia rotonda MIL che si avvita al feed tramite la piastrina di adattamento "
-                    "circolare → WR: dimensiona la piastrina e la foratura (base del feed circolare)")
-    else:
-        _wr_label = "Guida d'onda rettangolare"
-        _wr_help = ("guida WR che si avvita al feed tramite la piastrina di adattamento circolare → WR: "
-                    "dimensiona la piastrina, la foratura e la base quadrata")
-    _wr = st.selectbox(_wr_label, _wgs, key=f"wr_wg_{'_'.join(_wgs)}", help=_wr_help) if _wgs else None
+    # FeedLab LSCX: coaxial output only on 23-6 cm (Ivan), also on the free frequencies up to 9.5 GHz where WR-90/WR-112
+    # exist; on 3 cm the WR-90 or WR-75 chosen above (FeedLab 1.1.0 mode)
+    _wgs = [S["x_out"]] if _X and S.get("x_out") in X_OUTPUTS else []
+    _wr = _wgs[0] if _wgs else None                  # chosen with «Uscita del feed» (3 cm only)
     S["wr_wg"] = _wr
     _mc = S.get("mount_cfg") or {}
     if _wr and _mc.get("wg") and _mc["wg"] != _wr:   # holes drilled for the guide chosen here
@@ -1004,8 +1008,10 @@ with st.sidebar:
             st.caption(_T("Flangia {wg} rotonda ({name}): base del feed circolare", wg=_wr, name=_fl_wr.name))
     _bt = S.get("base_t")                            # set in the Feed design tab (spessore della base)
     geometry.BASE.update({"shape": _shape, "wg": _bwg, "thickness": _bt})
-    S["outer_mode"], S["outer_fillet"] = "wall", 0.0     # FeedLab LSC: no CNC outer profile (sheet and tubes)
-    geometry.OUTER_PROFILE.update(mode="wall", fillet=0.0)
+    if not _X:                                       # FeedLab LSCX: no CNC outer profile (sheet and tubes) on 23-6 cm
+        S["outer_mode"], S["outer_fillet"] = "wall", 0.0
+    geometry.OUTER_PROFILE.update(mode=S.get("outer_mode", "wall"),          # 3 cm: options in the Feed design tab
+                                  fillet=float(S.get("outer_fillet") or 0.0))
     _outer = (S.get("outer_mode", "wall"), S.get("outer_fillet"))
     if S.get("base_prev") != (_shape, _bwg, _bt, _outer):                      # stale drawings/models
         S["base_prev"] = (_shape, _bwg, _bt, _outer)
@@ -1079,17 +1085,28 @@ button[data-baseweb="tab"][aria-selected="true"] {box-shadow:inset 0 -3px 0 curr
 with st.sidebar:
     _wheel_js()
 
-tabs = st.tabs(["🧭 Procedura guidata", "📐 Progetto feed", "🎛️ Laboratorio", "📈 Simulazione & S11", "🌐 Lobo 3D",
-                "🧊 Modello 3D", "🔌 Ingresso coassiale", "📄 Disegno & STEP",
-                "🖥️ Full-wave openEMS", "📦 Output di progetto", "🧪 Misure vs simulazione", "🌀 Feed septum",
-                "ℹ️ Credits"])
+# 3 cm with a WR output (FeedLab mode, Ivan 5/12/2026): FeedLab's mounting and λ/4 plate tabs in place of the coaxial one
+_X_WR = _X and S.get("x_out") in X_OUTPUTS         # 3 cm: always a WR guide + λ/4 plate (FeedLab 1.1.0)
+_TAB_LIST = [("wizard", "🧭 Procedura guidata"), ("design", "📐 Progetto feed"), ("lab", "🎛️ Laboratorio"),
+             ("sim", "📈 Simulazione & S11"), ("lobe", "🌐 Lobo 3D"), ("model", "🧊 Modello 3D"),
+             *([("mount", "🔩 Montaggio feed + piastrina"), ("plate", "🔲 Piastrina WR")] if _X_WR else
+               [("coax", "🔌 Ingresso coassiale")]),
+             ("drawing", "📄 Disegno & STEP"), ("openems", "🖥️ Full-wave openEMS"), ("output", "📦 Output di progetto"),
+             ("measure", "🧪 Misure vs simulazione"), *([] if _X else [("septum", "🌀 Feed septum")]),
+             ("credits", "ℹ️ Credits")]                # 3 cm: the tabs of FeedLab 1.1.0 (no septum there)
+TABS = dict(zip([k for k, _ in _TAB_LIST], st.tabs([lab for _, lab in _TAB_LIST])))
+
+
+def _tab(key):
+    """The tab of that key, or a hidden placeholder for a tab the band does not show (its body raises _Skip)."""
+    return TABS.get(key) or st.empty()
 
 
 def _project_snapshot():
     """Plain copy of what the project file needs (the build runs in a background thread)."""
     keys = ["f_ghz", "dish", "feed_kind", "material", "overrides", "wall", "base_t", "base_shape", "wr_wg", "mount_cfg",
             "mount_ui", "plate_rf", "fd_design", "ill_mode", "ill_taper", "ill_goal", "outer_mode", "outer_fillet",
-            "lab_scenario", "measurements", "coax_con", "coax_ports", "coax_flange", "coax_custom", "coax_fix", "coax_seat", "rx_chain"]
+            "lab_scenario", "measurements", "coax_con", "coax_ports", "coax_flange", "coax_custom", "coax_fix", "coax_seat", "rx_chain", "x_out"]
     return {k: S.get(k) for k in keys}
 
 
@@ -1159,7 +1176,6 @@ def _seed_dish_widgets(d: dict, f: float):
 def _apply_project(p: dict):
     """Open a project file: restore dish, band, feed, dimensions, material, illumination and mounting."""
     from feedlab import project as _project
-    from feedlab.waveguide import suggest_rect_wg as _sug
     _project.apply(S, p)             # clean session first; also maps a feed type no longer in the list to its base type
     i = p["inputs"]
     f = float(i["f_ghz"])
@@ -1171,8 +1187,8 @@ def _apply_project(p: dict):
     S["proj_loaded"] = {"name": i.get("feed_name") or i["feed_kind"], "f": f}
     S.pop("band_reset", None)
     S["material_sel"] = i.get("material") or DEFAULT_MATERIAL
-    if i.get("wr_wg"):
-        S[f"wr_wg_{'_'.join(_sug(f))}"] = i["wr_wg"]
+    if is_x_band(f):                     # 3 cm: its output (WR-90 / WR-75)
+        S["x_out"] = i["wr_wg"] if i.get("wr_wg") in X_OUTPUTS else "WR-90"
     if i.get("base_shape"):
         S["base_shape"] = i["base_shape"]
         S["base_shape_band"] = f
@@ -1285,11 +1301,11 @@ def _mesh_inputs(_dn, _dd):
 
 
 # ---------------------------------------------------------------- 1 wizard
-with tabs[0]:
+with _tab("wizard"):
     st.header("Scegli il feed migliore per la tua parabola")
     c1, c2, c3 = st.columns(3)
     with c1:
-        # FeedLab LSC (Ivan): no catalogue, the user describes the dish; values not given start from typical ones
+        # FeedLab LSCX (Ivan): no catalogue, the user describes the dish; values not given start from typical ones
         _dd = wizard.dish_defaults(S.f_ghz)
         _bt = f"{S.f_ghz:g}" if S.f_ghz else "0"   # dish fields are per band: a band change starts from that band's typical dish
 
@@ -1361,7 +1377,7 @@ with tabs[0]:
         _blk = st.number_input("Ø ostacolo centrale (mm)", min_value=0.0, max_value=5000.0, value=None, step=1.0,
                                key=f"dish_blk_{_bt}", placeholder=i18n.tr("vuoto = ingombro del feed"),
                                help="feed, supporto o sottoriflettore davanti alla parabola; vuoto = l'ingombro del "
-                                    "feed calcolato da FeedLab LSC")
+                                    "feed calcolato da FeedLab LSCX")
         if dish is not None:
             dish.surface, dish.rms_mm, dish.block_mm = _surf, float(_rms), _blk
             if _surf == "mesh":
@@ -1373,7 +1389,7 @@ with tabs[0]:
                                       "Massime prestazioni RX (minimo rumore)"], index=1,
                         help="G/T: equilibrio fra guadagno e rumore. Prestazioni RX: illuminazione più morbida e feed "
                              "con lobi laterali/posteriori più bassi → meno rumore dal terreno, a costo di un po' di guadagno")
-        tools = st.radio("Mezzi di costruzione", ["Tornio / CNC", "Solo lamiera e saldatura"], index=1)
+        tools = st.radio("Mezzi di costruzione", ["Tornio / CNC", "Solo lamiera e saldatura"], index=0 if _X else 1)
         quick = st.checkbox("Stima con simulazione rapida (mode matching, ~20 s)", True)
         ill_mode = st.radio("Illuminazione della parabola", ["auto", "taper"], horizontal=True, key="ill_mode",
                             format_func=lambda k: {"auto": i18n.tr("Automatica (consigliata)"),
@@ -1509,21 +1525,111 @@ with tabs[0]:
             st.success("Feed selezionato: apri la scheda 'Progetto feed'.")
 
 # ---------------------------------------------------------------- 2 design
-with tabs[1], contextlib.suppress(_Skip):
+with _tab("design"), contextlib.suppress(_Skip):
     st.header("Progetto del feed")
-    kinds = sorted(geometry.FEED_TYPES, key=lambda k: i18n.tr(geometry.FEED_TYPES[k]).lower())   # alphabetical
+    _ft = geometry.feed_types(S.f_ghz)                 # FeedLab's feeds only on 3 cm (Ivan)
+    kinds = sorted(_ft, key=lambda k: i18n.tr(_ft[k]).lower())   # alphabetical
     _kind = st.selectbox("Tipo di feed", kinds, index=kinds.index(S.feed_kind) if S.feed_kind in kinds else None,
-                         placeholder="Seleziona tipo di feed", format_func=lambda k: geometry.FEED_TYPES[k])
+                         placeholder="Seleziona tipo di feed", format_func=lambda k: _ft[k])
     if _kind is not None and _kind != S.feed_kind:   # rerun so the sidebar summary shows the new feed at once
         S.feed_kind = _kind
         st.rerun()
     _need()
-    # FeedLab LSC: no CNC outer-profile options (sheet metal and tubes: constant wall)
-    S["outer_mode"], S["outer_fillet"] = "wall", 0.0
+    if _X:          # 3 cm: CNC-made feeds, FeedLab 1.1.0's outer-profile options (Ivan 5/12/2026)
+        if S.feed_kind in geometry.RECT_KINDS:
+            st.caption("Opzioni di lavorazione CNC dell'esterno (profilo semplificato, raccordi) non disponibili per questo feed.")
+        else:
+            with st.expander("🛠️ Lavorazione CNC dell'esterno (facoltativa, l'interno non cambia)", expanded=False):
+                # one small section per choice, for the feed shown now, above its radio button. Only the choices that
+                # really change the part are offered: on a feed without a cone to fill (coffee-can, VE4MA, Chaparral,
+                # and the small feeds at 47 GHz and up whose outside is already one cylinder) the three choices gave the
+                # same part (Ivan, 2026-12-04: «3 options all 3 identical»)
+                _corr = S.feed_kind in geometry.CORRUGATED_KINDS
+                _labels = ({"wall": "Corpo com'è (guida d'ingresso sottile)",
+                            "cone1": "Proposta 1: corpo pieno largo quanto la base e la piastrina",
+                            "hull": "Proposta 2: raccordo conico dalla base al disco corrugato"} if _corr else
+                           {"wall": "Parete costante", "cone1": "Proposta 1: cilindro pieno fino alla fine del 1° cono",
+                            "hull": "Proposta 2: esterno conico senza rientranze"})
+                _saved = dict(geometry.OUTER_PROFILE)
+                _gm = {}
+                for _m in ("wall", "cone1", "hull"):
+                    with contextlib.suppress(Exception):
+                        geometry.OUTER_PROFILE.update(mode=_m, fillet=float(S.get("outer_fillet") or 0.0))
+                        try:
+                            _gm[_m] = current_geometry()
+                        finally:
+                            geometry.OUTER_PROFILE.clear(); geometry.OUTER_PROFILE.update(_saved)
+                _modes = []
+                for _m in ("wall", "cone1", "hull"):
+                    if _m in _gm and not any(geometry.same_part(_gm[_m], _gm[_o]) for _o in _modes):
+                        _modes.append(_m)
+                # a straight tube on a wider base (coffee-can, VE4MA, Chaparral…): body as wide as the base / cone
+                _body = not _corr and any(_gm[_m].params.get("outer_body") == "base" for _m in _modes if _m != "wall")
+                if _body:
+                    _choke = S.feed_kind in ("ve4ma", "chaparral")
+                    _labels = dict(_labels)
+                    if "cone1" in _gm and _gm["cone1"].params.get("outer_body") == "base":
+                        _labels["cone1"] = "Proposta 1: corpo pieno largo quanto la base e la piastrina"
+                    if "hull" in _gm and _gm["hull"].params.get("outer_body") == "base":
+                        _labels["hull"] = ("Proposta 2: raccordo conico dalla base al choke" if _choke else
+                                           "Proposta 2: raccordo conico dalla base alla bocca")
+                if S.get("outer_mode", "wall") not in _modes:     # a choice that is no longer offered: constant wall
+                    S["outer_mode"] = "wall"
+                if len(_modes) < 2:      # nothing that changes the part: no explanation (Ivan, 2026-12-04)
+                    st.info("Non ci sono opzioni disponibili.")
+                else:
+                    # the pictures are buttons too (Ivan, 2026-12-04: «let me click the picture, not only the button»)
+                    st.markdown("<style>" + "".join(
+                        f".st-key-cnc_pick_{m} {{position:relative}}"
+                        f".st-key-cnc_pick_btn_{m} {{position:absolute!important;top:0;left:0;width:100%!important;height:100%!important;z-index:20}}"
+                        f".st-key-cnc_pick_btn_{m} * {{width:100%!important;height:100%!important}}"
+                        f".st-key-cnc_pick_{m} [data-testid='stButton'] {{position:absolute;inset:0;z-index:20}}"
+                        f".st-key-cnc_pick_{m} [data-testid='stFullScreenFrame'], .st-key-cnc_pick_{m} img "
+                        f"{{pointer-events:none}}"
+                        f".st-key-cnc_pick_{m} [data-testid='stElementToolbar'] {{display:none}}"
+                        f".st-key-cnc_pick_{m} [data-testid='stButton'] button {{width:100%!important;height:100%!important;opacity:0;"
+                        f"cursor:pointer}}" for m in _modes) + "</style>", unsafe_allow_html=True)
+                    _thumbs = st.columns(len(_modes))
+                    for _col, _m in zip(_thumbs, _modes):
+                        with _col, st.container(key=f"cnc_pick_{_m}"):
+                            st.image(_cnc_thumb_png(tuple(tuple(map(tuple, np.round(p_, 3))) for p_ in _gm[_m].polygons),
+                                                    materials.color(S.get("material", "")),
+                                                    S.get("outer_mode", "wall") == _m),
+                                     caption=i18n.tr(_labels[_m]))
+                            st.button(" ", key=f"cnc_pick_btn_{_m}", help=i18n.tr(_labels[_m]),
+                                      on_click=lambda m=_m: S.__setitem__("outer_mode", m))
+                    st.radio("Profilo esterno", _modes, key="outer_mode", horizontal=True,
+                             format_func=lambda m: _labels[m],
+                             help=("Proposta 1: il tratto sottile di guida tra la base e il disco corrugato diventa un corpo "
+                                   "pieno largo quanto la base (e la piastrina). Proposta 2: un cono pieno raccorda il bordo "
+                                   "della base con il bordo del disco corrugato. Si aggiunge solo materiale all'esterno, "
+                                   "l'interno non cambia. Si sceglie anche cliccando sulla figura.") if _corr else
+                             ("Proposta 1: il tubo diventa un corpo pieno largo quanto la base (e la piastrina), dalla base "
+                              "fino al choke o alla bocca. Proposta 2: un cono pieno raccorda il bordo della base con il "
+                              "bordo del choke o della bocca. Si aggiunge solo materiale all'esterno, l'interno non cambia. "
+                              "Si sceglie anche cliccando sulla figura.") if _body else
+                             ("Proposta 1: cilindro pieno largo quanto la fine del 1° cono (W2IMU, Skobelev, Pickett-Potter: "
+                                  "un unico cilindro per tutta la lunghezza, la base è il fondo del cilindro); le viti "
+                                  "piastrina→feed si avvitano da sotto in fori ciechi profondi nel pieno. Proposta 2: esterno "
+                                  "che segue i coni, senza scalini né rientranze. In entrambe si aggiunge solo materiale "
+                                  "all'esterno, l'interno non cambia. Si sceglie anche cliccando sulla figura."))
+                if not _corr:      # Axial Corrugated: the tube is joined to the corrugated head, a fillet would leave a groove
+                    st.number_input("Raggio dei raccordi esterni (mm)", min_value=0.0, max_value=10.0, step=0.25,
+                                    key="outer_fillet",
+                                    help="0 = spigoli vivi. Con R > 0 gli spigoli esterni (bordo dell'apertura, scalini, attacco "
+                                         "alla base) diventano raccordi: niente spigoli taglienti, lavorazione con utensile a "
+                                         "raggio. L'interno resta a spigolo vivo, quindi le prestazioni RF non cambiano. Dove "
+                                         "la parete resterebbe troppo sottile il raggio si riduce da solo.")
+                if len(_modes) >= 2 or not _corr:      # nothing to choose on the corrugated: no caption about choices
+                    st.caption("Le scelte si applicano al disegno PDF, al modello 3D e ai file STEP/STL.")
+    else:           # FeedLab LSCX on 23-6 cm: no CNC outer-profile options (sheet metal and tubes: constant wall)
+        S["outer_mode"], S["outer_fillet"] = "wall", 0.0
     geometry.OUTER_PROFILE.update(mode=S.get("outer_mode", "wall"), fillet=float(S.get("outer_fillet") or 0.0))
     geo = current_geometry()
     if getattr(geo, "coax", None) is not None:
         st.caption(i18n.tr("Connettore, sonde e fori dell'ingresso coassiale si scelgono nella scheda 🔌 Ingresso coassiale."))
+    elif _X_WR and not isinstance(geo, geometry.RectHornGeometry):
+        st.caption(i18n.tr("I fori della base del feed e della piastrina si scelgono nella scheda 🔩 Montaggio feed + piastrina."))
     c1, c2 = st.columns([1, 2])
     with c1:
         st.subheader("Quote (modificabili)")
@@ -1653,7 +1759,7 @@ with tabs[1], contextlib.suppress(_Skip):
                 st.text(str(geo.design))
 
 # ---------------------------------------------------------------- 3 simulation
-with tabs[3], contextlib.suppress(_Skip):
+with _tab("sim"), contextlib.suppress(_Skip):
     _need()
     st.header("Simulazione rapida: S11, contenuto modale, lobo, efficienza")
     geo = current_geometry()
@@ -1773,7 +1879,7 @@ def _model3d_view(geo):
     _zoom_hint()
 
 
-with tabs[4], contextlib.suppress(_Skip):
+with _tab("lobe"), contextlib.suppress(_Skip):
     _need()
     st.header("Lobo di irradiazione 3D")
     pat = S.get("last_pattern")
@@ -1783,7 +1889,7 @@ with tabs[4], contextlib.suppress(_Skip):
         _lobe3d_view(pat)
 
 # ---------------------------------------------------------------- 5 model 3D
-with tabs[5], contextlib.suppress(_Skip):
+with _tab("model"), contextlib.suppress(_Skip):
     _need()
     st.header("Modello 3D del feed")
     _model3d_view(current_geometry())
@@ -1805,7 +1911,7 @@ def _sim_export_section(geo, fname):
     cells = c[1].select_slider("Celle per λ", openems_sim.CELL_PRESETS, openems_sim.suggested_cells(S.f_ghz),
                                key=f"simx_cells_{S.f_ghz:g}", help=app_openems._cells_help(S.f_ghz))
     nff = c[2].select_slider("Frequenze del lobo", [1, 3, 5, 7], 3, key="simx_nff")
-    pl_cfg = {}       # FeedLab LSC: coaxial output only, no λ/4 plate nor WR guide (Ivan, 2026-12-05)
+    pl_cfg = {}       # FeedLab LSCX: coaxial output only, no λ/4 plate nor WR guide (Ivan, 2026-12-05)
     dish_pay = app_openems.dish_option(S, geo, S.dish, key="simx_dish", default=True)[0] if getattr(geo, "coax", None) is not None else {}
     _est = openems_sim.mesh_estimate(geo, openems_sim.DeepConfig(f_lo=S.f_ghz * (1 - bw / 100), f_hi=S.f_ghz * (1 + bw / 100),
                                                               cells_per_lambda=int(cells), plate=dict(pl_cfg),
@@ -1814,7 +1920,7 @@ def _sim_export_section(geo, fname):
                   "(feed a {c} celle/λ, aria graduata a 20 celle/λ).", m=_est["cells"] / 1e6, r=_est["ram_mb"] / 1024,
                   t=app_openems._fmt_time(_est["time_min"] * 60), c=int(cells)))
     _antc, _sfx = {}, ""
-    if dish_pay:          # FeedLab LSC: the scripts give T antenna and G/T at the working elevation (ANTC, Bill KB2SA)
+    if dish_pay:          # FeedLab LSCX: the scripts give T antenna and G/T at the working elevation (ANTC, Bill KB2SA)
         from feedlab import elevation as _elev
         _sc = app_openems.elevation_scenario(S, S.dish)
         _antc = openems_sim.antc_payload(_elev.get(S), _sc["nf_db"], _sc["line_loss_db"], _sc["rms_mm"])
@@ -1837,13 +1943,13 @@ def _sim_export_section(geo, fname):
                               "T antenna e G/T all'elevazione scelta dal campo lontano esportato da CST")
 
 
-with tabs[7], contextlib.suppress(_Skip):
+with _tab("drawing"), contextlib.suppress(_Skip):
     _need()
     st.header("Disegno meccanico (PDF) e file per la produzione")
     geo = current_geometry()
     _plate_rf_sync(geo)
     mat = st.text_input("Materiale", f"{S.material}, interno lucidato Ra ≤ {materials.MATERIALS[S.material].rq_um} µm")
-    name = st.text_input("Titolo", geometry.short_title(geometry.FEED_TYPES[geo.kind], S.f_ghz))
+    name = st.text_input("Titolo", geometry.short_title(geometry.feed_name(geo.kind), S.f_ghz))
     _tol_rec = drawing.tolerance_mm(S.f_ghz)
     _tol = st.number_input(_T("Tolleranza generale di lavorazione ± (mm, consigliata {t:g} per {f:g} GHz)", t=_tol_rec, f=S.f_ghz),
                            min_value=0.005, max_value=1.0, value=float(_tol_rec), step=0.005, format="%.3f",
@@ -1860,6 +1966,9 @@ with tabs[7], contextlib.suppress(_Skip):
         _m = geo.mount
         st.success(_T("Foratura della base attiva per la flangia {wg} {name}: {n} fori nel PDF (foglio della flangia), "
                       "nello STEP e nell'STL.", wg=_m.flange.wg, name=_m.flange.name, n=len(_m.feed_holes)))
+    elif _X_WR and not isinstance(geo, geometry.RectHornGeometry):
+        st.info(i18n.tr("Base del feed senza fori: scegli lo schema di montaggio nella scheda 🔩 Montaggio feed + "
+                        "piastrina, poi rigenera STEP/STL."))
     elif getattr(geo, "coax_holes", None):
         _c = geo.coax
         st.success(_T("Fori del connettore {c} nella guida d'ingresso ({n} × foro centrale + 4 di fissaggio): nel PDF "
@@ -1893,7 +2002,7 @@ with tabs[7], contextlib.suppress(_Skip):
                     unsafe_allow_html=True)
 
 # ---------------------------------------------------------------- 7 openEMS (optional deep analysis)
-with tabs[8], contextlib.suppress(_Skip):
+with _tab("openems"), contextlib.suppress(_Skip):
     _need()
     _g9 = current_geometry()
     _plate_rf_sync(_g9)
@@ -2061,7 +2170,7 @@ def _lab_tools(kind, sc, lab_over, objective, _fdd, base, base_vals):
                       args=(kind, over_r, base_vals))
 
 
-with tabs[2], contextlib.suppress(_Skip):
+with _tab("lab"), contextlib.suppress(_Skip):
     _need()
     st.header("Laboratorio: varia le quote e guarda cosa cambia")
     if "lab_ill_taper" not in S:
@@ -2225,12 +2334,16 @@ def _mesh_fig(v, f, title, height=430, eye=(1.4, -1.4, 0.9), far=True, holes=Non
         remap = np.full(len(v), -1)
         remap[used] = np.arange(len(used))
         v, f = v[used], remap[f]
-    light = dict(ambient=0.45, diffuse=0.8, specular=0.5, facenormalsepsilon=0, vertexnormalsepsilon=0)
+    from feedlab import view3d
     col = materials.color(S.get("material", ""))
+    # smooth metal (fine mesh, smooth normals, light from the upper left) and the sharp edges as thin dark lines:
+    # flat shading drew the facets of the horn as stripes and the holes were hard to see (Ivan, 2026-12-04)
     mk = lambda vv, ff, c=col, **kw: go.Mesh3d(x=vv[:, 0], y=vv[:, 1], z=vv[:, 2], i=ff[:, 0], j=ff[:, 1], k=ff[:, 2],
-                                               color=c, flatshading=True, lighting=light, **kw)
+                                               **view3d.surface(vv, ff, c, eye, **kw))
     if holes is None:
-        fig = go.Figure(mk(v, f))
+        if flip:
+            v = v * np.array([1.0, -1.0, -1.0])
+        tr = [mk(v, f, hoverinfo="skip")]
     else:
         h = holes(v, f)
         if flip:
@@ -2239,7 +2352,9 @@ def _mesh_fig(v, f, title, height=430, eye=(1.4, -1.4, 0.9), far=True, holes=Non
         lab = dict(hovertemplate="%{hovertext}<extra></extra>", hoverlabel=dict(bgcolor="white", font=dict(size=13)))
         tr = [mk(v, f[h["plain"]], hoverinfo="skip"), mk(v, f[h["hole"]], hovertext=h["text"], **lab)]
         tr += [mk(tv, tf, c, hovertext=[tt] * len(tv), **lab) for tv, tf, c, tt in h["threads"]]
-        fig = go.Figure(tr)
+    e = view3d.edge_trace(v, f)
+    fig = go.Figure(tr + ([e] if e is not None else []))
+    fig.update_layout(showlegend=False)
     if far:
         fig.update_layout(height=height, margin=dict(l=0, r=0, t=40, b=0), title=title,
                           scene=dict(aspectmode="data", xaxis_title="x mm", yaxis_title="y mm", zaxis_title="z mm",
@@ -2349,8 +2464,20 @@ def _production_check(plv, gfeed, system):
     S["production_check"] = {"cfg": S.get("mount_cfg"), "verdict": v,
                              "items": [{"title": i.title, "status": i.status, "checked": i.checked,
                                         "problems": i.problems} for i in items]}
+    # behind a button (Ivan, 2026-12-04): the result stays in the session (and in the assembly PDF) even when hidden;
+    # once opened it follows every change until «Hide» is pressed
+    if not S.get("mfg_check_open"):
+        if st.button("🛠️ Verifica la fattibilità meccanica", key="mfg_check_btn", type="primary",
+                     help="controlla fori, viti, filetti, teste, pareti, lamature e interno RF prima di produrre"):
+            S["mfg_check_open"] = True
+            st.rerun()
+        return
     with st.container(border=True):
-        st.subheader("🏭 Controllo: pronto per la produzione?")
+        h1, h2 = st.columns([5, 1], vertical_alignment="center")
+        h1.subheader("🛠️ Fattibilità meccanica: pronto per la produzione?")
+        if h2.button("Nascondi", key="mfg_check_hide"):
+            S["mfg_check_open"] = False
+            st.rerun()
         n_bad = sum(lv == "fail" for i in items for lv, _, _ in i.problems)
         n_warn = sum(lv == "warn" for i in items for lv, _, _ in i.problems)
         if v == "ok":
@@ -2376,11 +2503,11 @@ def _production_check(plv, gfeed, system):
                     st.markdown("\n".join(f"- {c}" for c in it_.checked))
         st.caption("Soglie: fori coassiali entro 0.01 mm · gioco nei fori passanti ≥ 0.05 mm · filetto ≥ 1 × d "
                    "(sotto 0.6 × d si spana) · metallo ≥ 0.8 mm verso il bordo, ≥ 0.6 mm tra due fori, ≥ 0.8 mm verso la "
-                   "guida circolare e sotto i fori ciechi · lamatura ≤ 40 % dello spessore della piastrina.")
+                   "guida circolare e sotto i fori ciechi · lamatura < 70 % dello spessore della piastrina (a 24 GHz almeno 1 mm sotto la testa).")
 
 
 def _quote_section(geo):
-    """FeedLab LSC: indicative cost of the feed (tube + laser-cut sheet + rolling + joints, from the geometry), the
+    """FeedLab LSCX: indicative cost of the feed (tube + laser-cut sheet + rolling + joints, from the geometry), the
     package for a real quote (STEP, DXF of the sheet blanks, parts list) and the online workshops to send it to.
     Nothing is uploaded by FeedLab (Ivan, 2026-12-05: «una lista di officine come su FeedLab e stima dei prezzi»;
     «molte sono lamiere tagliate come i setti»)."""
@@ -2472,6 +2599,131 @@ def _quote_section(geo):
                                      "  \n".join("• " + cnc_services.line(s_, lang) for s_ in items))
 
 
+def _adv_tabs_css():
+    """Sub-menu tabs of the advanced mounting options: big bold titles on a tinted tab, well visible (Ivan)."""
+    _st.markdown("""<style>
+.st-key-adv_mount_box [data-testid="stTab"] {background:#eef2f7;border:1px solid #c9d3df;border-bottom:none;
+  border-radius:8px 8px 0 0;padding:8px 16px !important;margin-right:6px}
+.st-key-adv_mount_box [data-testid="stTab"] p {font-size:1.02rem !important;font-weight:700}
+.st-key-adv_mount_box [data-testid="stTab"][aria-selected="true"] {background:#fff1e0;border-color:#f08c2e;
+  box-shadow:inset 0 -3px 0 #f08c2e}
+@media (prefers-color-scheme: dark) {
+  .st-key-adv_mount_box [data-testid="stTab"] {background:#1d2430;border-color:#3a4555}
+  .st-key-adv_mount_box [data-testid="stTab"][aria-selected="true"] {background:#3a2a18;border-color:#f08c2e}}
+</style>""", unsafe_allow_html=True)
+
+def _choice_cols():
+    """Choice on the left, its small sketches on the right: the menu stays short (Ivan, 2026-12-04)."""
+    return st.columns([1.15, 1], vertical_alignment="center")
+
+def _mini(mm, options, selected, note="", where=None):
+    """Row of small sketches beside a choice (mount_minis.cards), labels translated."""
+    (where or _st).markdown(mm.cards([(k, i18n.tr(lab), svg) for k, lab, svg in options], selected,
+                          i18n.tr(note) if note else ""), unsafe_allow_html=True)
+
+def _quote_files(plv, gfeed) -> dict[str, bytes]:
+    """The files a workshop needs for the quote: STEP of feed and plate (the whole production) and the two PDF
+    drawings (the tapped holes). Generated now when the other tabs have not made them yet."""
+    f_ = S.f_ghz
+    fbase = WORK / f"{gfeed.kind}_{f_:g}GHz".replace(".", "p")
+    pbase = WORK / f"plate_{plv.wg}_{f_:g}GHz_{plv.polarization}".replace(".", "p")
+    fname = _filenames.clean(S.get(f"fname_feed_{fbase.name}"), fbase.name)
+    pname = _filenames.clean(S.get(f"fname_plate_{pbase.name}"), pbase.name)
+    if not S.get("step"):
+        S["step"] = cad.export_step(gfeed, fbase.with_suffix(".step")).read_bytes()
+    if not S.get("pdf"):
+        mat = i18n.tr(f"{S.material}, interno lucidato Ra ≤ {materials.MATERIALS[S.material].rq_um} µm")
+        tt = S.get("tol_table")
+        S["pdf"] = drawing.drawing_pdf(gfeed, fbase.with_suffix(".pdf"), mat,
+                                       geometry.short_title(geometry.FEED_TYPES[gfeed.kind], f_),
+                                       tolerances=tt[1] if tt and tt[0] == gfeed.kind else None).read_bytes()
+    if not S.get("plate_step"):
+        S["plate_step"] = Path(plate.export_step(plv, pbase.with_suffix(".step"))).read_bytes()
+    if not S.get("plate_pdf"):
+        S["plate_pdf"] = Path(plate.drawing_pdf(plv, pbase.with_suffix(".pdf"), S.material)).read_bytes()
+    return {f"{fname}.stp": S["step"], f"{pname}.stp": S["plate_step"],
+            f"{fname}.pdf": S["pdf"], f"{pname}.pdf": S["plate_pdf"]}
+
+_QUOTE_PARTS: list = []        # [plate, feed, screw system] of the Assembly tab (3 cm, WR output), for Project outputs
+
+def _quote_section_cnc(plv, gfeed):
+    """Indicative CNC cost of feed + plate (offline, from the 3D model), the package for a real quote and the
+    online workshops to send it to. Nothing is uploaded by FeedLab (Ivan, 2026-12-04: no service names in the
+    estimate, only suggested sites with their location)."""
+    from feedlab import cnc_services, costing_cnc as costing
+    from feedlab import report as _rep
+    with st.container(border=True):
+        st.subheader("💶 Quanto costa farlo? STIMA del prezzo e preventivo")
+        st.caption("Stima calcolata da FeedLab sul modello 3D. Per il prezzo vero carica il pacchetto qui sotto sul sito "
+                   "di un'officina: FeedLab non invia nessun file.")
+        tol = drawing.general_tolerance(S.f_ghz)
+        try:
+            v, f = cad.mesh(gfeed)
+            pv, pf = plate.mesh(plv)
+            parts = [costing.part_from_mesh("Feed", v, f, True, gfeed.mount.feed_holes if gfeed.mount else None),
+                     costing.part_from_mesh("Piastrina λ/4", pv, pf, plv.shape == "round",
+                                            plv.mount.plate_holes if plv.mount else None)]
+            # one piece and ten pieces side by side (Ivan, 2026-12-04: «una fascia di prezzo per 10 pezzi»)
+            est = {q: costing.estimate(parts, q, tol, S.material) for q in (1, 10)}
+            if est[1] is None:
+                est = None
+        except Exception as ex_:
+            _diag.log_exc("cost estimate")
+            est, parts = None, []
+            st.caption(_T("Stima non disponibile: {e}", e=ex_))
+        if est is None and parts:
+            st.info("Stima non disponibile per i pezzi stampati in 3D: scegli un metallo nella barra laterale.")
+        elif est is not None:
+            # one table, grouped headers: Asia | Europe, each with 1 piece and 10 pieces (price each); one indicative
+            # figure per cell (Ivan, 2026-12-04: «dai solo 1 cifra», «è confuso», «metti meglio tabella»)
+            def eur(x):
+                return f"{costing.round_eur(x)} €"
+            lv_ = (("asia", "Asia"), ("europe", "Europa"), ("usa", "USA"))
+            th = 'style="padding:6px 14px;text-align:center;border-bottom:1px solid rgba(128,128,128,.35)"'
+            td = 'style="padding:6px 14px;text-align:center"'
+            tl = 'style="padding:6px 14px;text-align:left"'
+            head1 = f"<th {th}></th>" + "".join(f'<th colspan="2" {th}>{i18n.tr(n)}</th>' for _, n in lv_)
+            head2 = f"<th {th}></th>" + "".join(f"<th {th}>{i18n.tr('1 pezzo')}</th><th {th}>{i18n.tr('10 pezzi (cad.)')}</th>"
+                                               for _ in lv_)
+            body = ""
+            for i, p in enumerate(parts):
+                body += f"<tr><td {tl}>{html.escape(i18n.tr(p.name))}</td>" + "".join(
+                    f"<td {td}>{eur(est[q].parts[i][1][lv][1])}</td>" for lv, _ in lv_ for q in (1, 10)) + "</tr>"
+            body += (f'<tr style="font-weight:600;border-top:1px solid rgba(128,128,128,.35)"><td {tl}>'
+                     f"{html.escape(i18n.tr('Totale feed + piastrina'))}</td>" + "".join(
+                         f"<td {td}>{eur(est[q].total[lv][1] / q)}</td>" for lv, _ in lv_ for q in (1, 10)) + "</tr>")
+            _st.markdown(f'<table style="border-collapse:collapse;margin:0.4rem 0 0.2rem 0"><thead><tr>{head1}</tr>'
+                         f"<tr>{head2}</tr></thead><tbody>{body}</tbody></table>", unsafe_allow_html=True)
+            st.warning("⚠️ **È solo una STIMA**, non un preventivo: il prezzo vero lo dà l'officina quando carichi "
+                       "il pacchetto. IVA e spedizione escluse.")
+            if tol <= 0.02:
+                # already translated by _T: through the wrapper «quote» would become «dimensions»
+                _st.warning(_T("Tolleranza ±{t:g} mm: non tutte le officine online la garantiscono; scrivila nella "
+                              "richiesta e controlla che sia confermata nel preventivo.", t=tol))
+            if costing.plated(S.material):
+                st.caption("Argentatura/doratura stimata a parte per ogni pezzo: chiedila esplicitamente.")
+        _st.markdown("**📦 " + i18n.tr("Pacchetto per il preventivo") + "** — " +   # translated here: the wrapper turned «quote» into «dimensions»
+                    i18n.tr("gli STEP di feed e piastrina per tutta la lavorazione e i due PDF per i fori filettati."))
+        def _sig():                  # the package follows the drawings: any change to the design drops them
+            return tuple(id(S.get(k_)) for k_ in ("step", "pdf", "plate_step", "plate_pdf"))
+        k1, k2, _k3 = st.columns([1, 1, 2], vertical_alignment="bottom")
+        if k1.button("📦 Prepara il pacchetto (STEP + PDF)", key="quote_pack"):
+            with st.spinner("OpenCascade…"):
+                _z = _rep.zip_all(_quote_files(plv, gfeed))
+                S["quote_zip"] = (_sig(), _z)
+        if S.get("quote_zip") and S["quote_zip"][0] == _sig():
+            k2.download_button("⬇️ Scarica il pacchetto (ZIP)", S["quote_zip"][1],
+                               file_name=f"FeedLab_{'quote' if i18n.get_lang() == 'en' else 'preventivo'}_{S.f_ghz:g}GHz.zip",
+                               mime="application/zip", key="quote_zip_dl")
+        with st.expander("🌍 Officine CNC online: carica il pacchetto e ricevi il preventivo", expanded=False):
+            lang = i18n.get_lang()
+            st.caption("Solo servizi online: carichi i file e il prezzo compare sul sito. Tutti accettano i file STEP; "
+                       "allega anche i PDF per i fori filettati. Nessun accordo commerciale con FeedLab.")
+            for reg, it_, en_ in cnc_services.REGIONS:
+                _st.markdown(f"**{en_ if lang == 'en' else it_}**  \n" +   # already in the right language (see above)
+                            "  \n".join("• " + cnc_services.line(s_, lang) for s_ in cnc_services.by_region(reg, lang, "cnc")))
+
+
 def _screw_advice(plv, gfeed, d, system):
     """Recommended screws with their commercial length (the same ones drawn in the 3D detail), for every scheme."""
     from feedlab import assembly3d
@@ -2484,6 +2736,7 @@ def _screw_advice(plv, gfeed, d, system):
     lines = []
     fl = next((sc for sc in stk["screws"] if sc.role == "flange"), None)
     if fl is not None:
+        std = "ASME B18.3" if "UNC" in fl.name else "ISO 4762"     # a UNC screw can be chosen with metric too
         n = sum(sc.role == "flange" for sc in stk["screws"])
         gl = stk.get("guide_screw")
         where = {"feed": "viti dal lato del feed → flangia della guida: {n} × {s} a brugola ({std}), filetto nella flangia della guida {e:.1f} mm",
@@ -2763,14 +3016,518 @@ def _coax_3d_section(geo, lau):
                         "spianata della parete (in arancio). Ruota la vista con il mouse."}[lau.seat])
 
 
-with tabs[6], contextlib.suppress(_Skip):
+# ---------------------------------------------------------------- 3 cm with a WR output: FeedLab's mounting + λ/4 plate
+with _tab("mount"), contextlib.suppress(_Skip):
+    if not _X_WR:
+        raise _Skip
+    _need()
+    st.header("Montaggio sulla guida d'onda")
+    from feedlab import flanges, holes3d, mounting
+    geo = current_geometry()
+    wg = S.get("wr_wg")
+    if isinstance(geo, geometry.RectHornGeometry):
+        st.info(_rect_input_info(geo))
+    elif wg not in flanges.FLANGES:
+        st.info("Scegli la guida d'onda rettangolare nella barra laterale.")
+    else:
+        fl = flanges.FLANGES[wg]
+        st.caption(_T("Come si fissano il feed e la piastrina λ/4 al tronchetto di guida d'onda esterno {wg} (flangia {name}). "
+                      "Scegli lo schema: FeedLab imposta da solo i fori della base del feed e della piastrina (stesso "
+                      "pattern della flangia); nel menu avanzato puoi cambiare ogni dettaglio.", wg=wg, name=fl.name))
+        a1, a2 = st.columns([1, 1], gap="large")
+        with a1:
+            # default screws: metric with the square flanges (10, 24 GHz…, Ivan 1.0.4), UNC with the round MIL flanges
+            # from 47 GHz (4-40, as the flanges). The default follows the band until the user picks one himself.
+            _sys_def = "imperial" if fl.shape == "round" else "metric"
+            if "mount_sys" not in S or (S.get("_mount_sys_auto", True) and S["mount_sys"] != _sys_def):
+                S["mount_sys"] = _sys_def
+                S["_mount_sys_auto"] = True
+            system = st.radio("Viti", ["imperial", "metric"], horizontal=True, key="mount_sys",
+                              format_func=lambda x: {"metric": "Metriche (M)", "imperial": "Pollici (UNC)"}[x],
+                              on_change=lambda: S.__setitem__("_mount_sys_auto", False))
+            _sch = mounting.schemes_for(wg)
+            _prev = (S.get("mount_ui") or {}).get("scheme")
+            _rec = mounting.recommend(wg, S.f_ghz, (S.get("plate_rf") or (None, 2 * geo.r_input))[1])
+            # the radio's value lives only in the session state (no index that changes from run to run): with an
+            # index depending on the previous run, quick clicks/band changes left the radio showing «No holes» while
+            # the page drew another scheme (Ivan, 2026-12-03)
+            _sk = f"mount_scheme_{fl.shape}"
+            if S.get(_sk) not in _sch:
+                S[_sk] = _prev if _prev in _sch else _sch[-1]
+            scheme = st.radio("Schema di montaggio", _sch, key=_sk,
+                              format_func=lambda k: i18n.tr(mounting.SCHEMES[k][0]) +
+                              (" — " + i18n.tr("consigliato") if k == _rec else ""))
+            st.caption(i18n.tr(mounting.SCHEMES[scheme][1]))
+            if _rec:
+                st.success(_T("Consigliato: {s}. Perché: {w}", s=i18n.tr(mounting.SCHEMES[_rec][0]),
+                              w=i18n.tr(mounting.RECOMMEND_WHY[_rec])))
+        d = mounting.defaults(scheme, wg, S.f_ghz, system)
+        # waveguide screw: the flange's own (M3 for WR-42 metric…) or one chosen in «Guida → piastrina», metric or
+        # inch whatever the system above (Ivan, 2026-12-04: «and if I wanted to choose one myself? both inch and metric»)
+        _scr_std = flanges.screw_for(wg, system)
+        _gk = f"adv_gscr_{wg}_{system}"
+        if S.get(_gk) not in flanges.SCREWS:
+            S[_gk] = _scr_std
+        _scr = S[_gk] if d["base_holes"] != "tap" and scheme != "none" else _scr_std
+        d["guide_screw"] = _scr if _scr != _scr_std else None
+        _dfl = flanges.flange_hole(wg)
+        pol0, dcirc0, rr0, opt0 = _plate_rf_now(geo, wg)
+        dcirc_ = dcirc0
+        _dmax = flanges.max_hole_dia(wg, dcirc_)
+        _dmin = round(flanges.SCREWS[_scr][0] + 0.1, 1)
+        k_ = f"{scheme}_{wg}_{system}"                       # every scheme keeps its own advanced settings
+        with a2:
+            _section_card(mounting, scheme, _scr if scheme != "none" else "")
+        with st.expander("⚙️ Avanzate: fori, filetti, lamature, viti, piastrina", expanded=False), \
+                st.container(key="adv_mount_box"):
+            # one long list split in sub-menus (Ivan, 2026-12-04): feed-base holes | waveguide → plate screws |
+            # plate → feed screws (or alignment pins) | plate size. Small sketches beside each choice show what
+            # changes from one option to another (mount_minis).
+            from feedlab import mount_minis as _mm
+            _adv_tabs_css()
+            if d["holes"]:
+                st.caption("Le opzioni sono divise in schede: clicca su un titolo per aprirla.")
+                t_base, t_guide, t_pf, t_plate = st.tabs([
+                    "🕳️ Fori della base del feed", "🔩 Viti guida → piastrina",
+                    "🟣 Viti piastrina → feed" if fl.shape == "square" else "📍 Pin di allineamento",
+                    "⬛ Piastrina: misure"])
+            else:
+                t_plate = st.container()
+            if d["holes"]:
+                # waveguide screwed into the plate (checkbox below, current value): the feed base needs no hole at the
+                # flange positions; through holes only as a relief for the screw tips, if wanted
+                _ptap_now = fl.shape == "square" and bool(S.get(f"adv_ptap_{k_}", d["plate_tap"]))
+                if d["base_holes"] == "none" and not _ptap_now:
+                    d["base_holes"] = "flange"
+                with t_base:
+                    if d["base_holes"] == "tap":
+                        _th = flanges.base_thread_options(wg, S.f_ghz, system)
+                        d["thread"] = st.selectbox("Filettatura dei fori nella base", _th, key=f"adv_thread_{k_}")
+                    if _ptap_now and d["base_holes"] != "tap":
+                        _bh = ["none", "flange"]
+                        _cl, _cr = _choice_cols()
+                        d["base_holes"] = _cl.radio(
+                            "Fori della base del feed ai punti della flangia", _bh, key=f"adv_bh_{k_}",
+                            index=_bh.index(d["base_holes"]) if d["base_holes"] in _bh else 0,
+                            format_func=lambda k: {"none": i18n.tr("Nessun foro (le viti della guida finiscono nella piastrina)"),
+                                                   "flange": i18n.tr("Fori passanti (solo sfogo per la punta delle viti della guida)")}[k])
+                        _mini(_mm, [("none", "Nessun foro: base piena", _mm.base_holes("none")),
+                                    ("flange", "Fori passanti di sfogo", _mm.base_holes("flange"))], d["base_holes"], where=_cr)
+                    if d["base_holes"] not in ("tap", "none"):
+                        d["hole_dia"] = st.number_input(_T("Ø fori nella base del feed (mm, da {a:g} a {b:g})", a=_dmin, b=_dmax),
+                                                        min_value=float(_dmin), max_value=float(_dmax), value=float(min(_dfl, _dmax)),
+                                                        step=0.1, key=f"adv_bdia_{k_}",
+                                                        help="il massimo lascia almeno 1 mm di metallo verso il bordo più vicino")
+                        _hole_caption(d["hole_dia"], _scr, system, wg)
+                        if not _ptap_now:                   # no screw from the feed side: no head to sink
+                            _cl, _cr = _choice_cols()
+                            d["cbore"] = _cl.checkbox("Lamatura per la testa della vite (lato tromba della base)",
+                                                     value=d["cbore"], key=f"adv_cb_{k_}")
+                            _mini(_mm, [(True, "Con lamatura: testa a filo", _mm.base_cbore(True)),
+                                        (False, "Senza lamatura: testa sporgente", _mm.base_cbore(False))], bool(d["cbore"]), where=_cr)
+                        else:
+                            d["cbore"] = False
+                        if d["cbore"] and _scr in flanges.CBORE:
+                            _cd, _ck = flanges.CBORE[_scr]
+                            d["cb_dia"] = st.number_input(_T("Diametro della lamatura (mm, standard {d:g} per la testa {s})", d=_cd, s=_scr),
+                                                          1.0, 30.0, float(_cd), 0.1, key=f"adv_cbd_{k_}")
+                            d["cb_depth"] = st.number_input(_T("Profondità della lamatura (mm, standard {d:g} per la testa {s})", d=_ck, s=_scr),
+                                                            0.5, 20.0, float(_ck), 0.5, key=f"adv_cbk_{k_}")
+                with t_guide:
+                    if d["base_holes"] == "tap":      # the waveguide screw is the thread of the base
+                        st.caption(_T("Vite della guida = filetto della base del feed ({th}): si sceglie nella scheda "
+                                      "dei fori della base.", th=d.get("thread") or _scr))
+                    else:
+                        _sopts = sorted(flanges.SCREWS, key=lambda x_: (flanges.SCREWS[x_][0], "UNC" in x_))
+                        st.selectbox("Vite della guida (metrica o in pollici)", _sopts, key=_gk,
+                                     format_func=lambda x_: x_ + (f" — {i18n.tr('standard della flangia')} {wg}"
+                                                                  if x_ == _scr_std else ""),
+                                     help=_T("Proposta: la vite della flangia {wg} ({name}). Puoi sceglierne un'altra, "
+                                             "metrica o UNC: fori, filetti, viti consigliate, 3D, PDF e controllo di "
+                                             "fattibilità si aggiornano; un avviso giallo dice se non passa nei fori "
+                                             "della flangia.", wg=wg, name=fl.name))
+                    if fl.shape == "square":
+                        _cl, _cr = _choice_cols()
+                        d["plate_tap"] = _cl.checkbox(_T("Fori della flangia filettati {s} nella piastrina (la guida si avvita alla piastrina)", s=_scr),
+                                                     value=d["plate_tap"], key=f"adv_ptap_{k_}")
+                        _mini(_mm, [(True, "Filettati nella piastrina", _mm.plate_tap(True)),
+                                    (False, "Passanti nella piastrina", _mm.plate_tap(False))], bool(d["plate_tap"]), where=_cr)
+                    from feedlab.assembly3d import guide_thickness as _gth   # every scheme: screw lengths depend on it
+                    d["guide_t"] = st.number_input(
+                        "Spessore della flangia della guida esterna (mm, misura la tua)", 1.0, 30.0,
+                        float(_gth(_scr)), 0.1, key=f"adv_gt_{wg}",
+                        help="serve per la lunghezza consigliata delle viti")
+                    if not d["plate_tap"]:
+                        _pdef = d["hole_dia"] or _dfl
+                        d["plate_hole_dia"] = st.number_input(_T("Ø fori della flangia nella piastrina (mm, da {a:g} a {b:g})", a=_dmin, b=_dmax),
+                                                              min_value=float(_dmin), max_value=float(_dmax),
+                                                              value=float(min(_pdef, _dmax)), step=0.1, key=f"adv_pdia_{k_}")
+                        _hole_caption(d["plate_hole_dia"], _scr, system, wg)
+                with t_pf:
+                    if fl.shape == "square":
+                        _opts = flanges.plate_screw_options(S.f_ghz)
+                        if st.checkbox("4 viti piastrina → feed (nei 4 punti liberi)", value=bool(d["plate_screw"]), key=f"adv_ps_{k_}"):
+                            d["plate_screw"] = st.selectbox("Viti piastrina → feed", _opts, key=f"adv_psz_{k_}",
+                                                            format_func=lambda m_: m_ if system == "metric" else f"{flanges.UNC_FOR_METRIC[m_]} (≈ {m_})")
+                            _cl, _cr = _choice_cols()
+                            d["plate_head"] = _cl.radio("Testa delle viti", ["auto", "allen", "pan", "flat"], key=f"adv_ph_{k_}",
+                                                       format_func=lambda k: {"auto": i18n.tr("Automatica: a brugola; su piastrine sottili M2 a testa cilindrica Phillips"),
+                                                                              "allen": i18n.tr("A brugola con lamatura (ISO 4762)"),
+                                                                              "pan": i18n.tr("Testa cilindrica Phillips con lamatura (ISO 7045)"),
+                                                                              "flat": i18n.tr("Testa piana Phillips svasata (ISO 7046)")}[k])
+                            _mini(_mm, [("allen", "A brugola, in lamatura", _mm.plate_head("allen")),
+                                        ("pan", "Cilindrica Phillips, in lamatura", _mm.plate_head("pan")),
+                                        ("flat", "Piana svasata, a filo", _mm.plate_head("flat"))], d["plate_head"],
+                                  note="Automatica: a brugola; su piastrine sottili M2 a testa cilindrica Phillips"
+                                  if d["plate_head"] == "auto" else "", where=_cr)
+                            if d["plate_head"] in ("allen", "pan"):
+                                _psn = flanges.plate_screw_name(d["plate_screw"], system)
+                                _pcd, _pck = flanges.pan_cbore(_psn) if d["plate_head"] == "pan" else flanges.CBORE[_psn]
+                                d["plate_cb_dia"] = st.number_input(_T("Lamatura delle viti nella piastrina: diametro (mm, standard {d:g})", d=_pcd),
+                                                                    1.0, 20.0, float(_pcd), 0.1, key=f"adv_pcbd_{k_}_{_psn}_{d['plate_head']}")
+                                d["plate_cb_depth"] = st.number_input(_T("Lamatura delle viti nella piastrina: profondità (mm, standard {d:g})", d=_pck),
+                                                                      0.5, 10.0, float(_pck), 0.1, key=f"adv_pcbk_{k_}_{_psn}_{d['plate_head']}")
+                        else:
+                            d["plate_screw"] = None
+                    else:
+                        d["pins"] = st.checkbox("Fori per i pin di allineamento (piastrina e base del feed)", True, key=f"adv_pins_{k_}")
+            with t_plate:
+                d["outer_mm"] = st.number_input("Misura esterna della piastrina (mm, vuoto = automatica)", min_value=5.0,
+                                                max_value=200.0, value=None, step=0.1, key=f"adv_outer_{wg}",
+                                                placeholder=i18n.tr("automatica"))
+                if d["outer_mm"] is None and fl.shape == "square" and S.get("outer_mode") == "cone1":
+                    # CNC option 1: the feed is one solid cylinder and its base is the bottom of it; the plate is as
+                    # wide as the cylinder (IZ0JNY's 24 GHz W2IMU: Ø27.86 cylinder, 27.86 mm square plate)
+                    with contextlib.suppress(Exception):
+                        _gc = current_geometry()
+                        _cyl = geometry.solid_cylinder(_gc.profile, float(_gc.params.get("wall") or S.wall),
+                                                       float(_gc.params.get("flange_thickness") or 0.0))
+                        if _cyl is not None and 2 * _cyl[0] > fl.A + 1e-6:
+                            d["outer_mm"] = round(2 * _cyl[0], 2)
+                            st.caption(_T("Piastrina {a:.2f} × {a:.2f} mm, larga quanto il cilindro pieno del feed "
+                                          "(Proposta 1 della lavorazione CNC)", a=d["outer_mm"]))
+                d["outer_r"] = st.number_input("Raggio angoli esterni (mm)", min_value=0.0, max_value=10.0,
+                                               value=2.0 if fl.shape == "square" else 0.0, step=0.5, key=f"adv_outr_{wg}",
+                                               disabled=fl.shape != "square")
+                d["plate_t"] = st.number_input("Spessore della piastrina (mm, vuoto = λ/4 calcolato)", min_value=0.5,
+                                               max_value=30.0, value=None, step=0.1, key=f"adv_pt_{wg}",
+                                               placeholder=i18n.tr("automatico (λ/4)"))
+        d.update(scheme=scheme, scheme_title=mounting.SCHEMES[scheme][0], system=system)
+        S["mount_ui"] = d
+        # drilling applied at once (feed and plate), so the 3D views below follow every change
+        try:
+            plv = plate.design_plate(S.f_ghz, wg, dcirc0, pol0, rr0, opt0, holes=system if d["holes"] else None,
+                                     plate_screw=d["plate_screw"], base_holes=d["base_holes"], hole_dia=d["hole_dia"],
+                                     thread=d["thread"], cbore=d["cbore"], cb_depth=d["cb_depth"], cb_dia=d["cb_dia"],
+                                     pins=d["pins"], plate_t=d["plate_t"], plate_head=d["plate_head"], plate_tap=d["plate_tap"],
+                                     outer_mm=d["outer_mm"], outer_r=d["outer_r"], plate_hole_dia=d["plate_hole_dia"],
+                                     plate_cb_dia=d.get("plate_cb_dia"), plate_cb_depth=d.get("plate_cb_depth"),
+                                     guide_screw=d.get("guide_screw"))
+            cfg = {"wg": wg if d["holes"] else None, "system": system, "pol": pol0, "plate_screw": d["plate_screw"],
+                   "plate_t": plv.body_t if d["holes"] else None, "base_holes": d["base_holes"], "hole_dia": d["hole_dia"],
+                   "thread": d["thread"], "cbore": d["cbore"], "cb_depth": d["cb_depth"], "cb_dia": d["cb_dia"],
+                   "pins": d["pins"], "plate_head": d["plate_head"], "plate_tap": d["plate_tap"],
+                   "plate_hole_dia": d["plate_hole_dia"], "plate_cb_dia": d.get("plate_cb_dia"),
+                   "plate_cb_depth": d.get("plate_cb_depth"), "guide_t": d.get("guide_t"),
+                   "guide_screw": d.get("guide_screw")}
+            if cfg != (S.get("mount_cfg") or {"wg": None}):
+                if cfg.get("wg") or (S.get("mount_cfg") or {}).get("wg"):      # the drilling changed
+                    S["_mount_changed"] = True
+                S["mount_cfg"] = cfg
+                geometry.MOUNT.clear()
+                geometry.MOUNT.update(cfg)
+                for _k in ("pdf", "step", "stl", "plate_pdf", "plate_step"):
+                    S.pop(_k, None)
+            gfeed = current_geometry()
+            if plv.mount is not None:
+                for w_ in plv.mount.warnings:
+                    st.warning(w_)
+                for _n in getattr(gfeed, "notes", []) or []:
+                    if "teste delle viti" in _n or "troppo sottile per la lamatura" in _n or "sovrasta" in _n:
+                        st.warning(_n)
+                    elif "allargata" in _n:
+                        st.info(_n)
+            if gfeed.params.get("base_merged"):     # CNC option 1 down to the bottom: no base, blind holes in the solid
+                st.markdown(_T("Piastrina **{o:.2f} mm**, spessore **{t:.2f} mm** · nessuna base: fori ciechi nel "
+                               "fondo del cilindro pieno", o=plv.outer, t=plv.body_t))
+            else:
+                st.markdown(_T("Piastrina **{o:.2f} mm**, spessore **{t:.2f} mm** · base del feed spessa **{b:.2f} mm**",
+                               o=plv.outer, t=plv.body_t, b=gfeed.params.get("flange_thickness", 0.0)))
+            _screw_advice(plv, gfeed, d, system)
+            # the feasibility check and the price estimate are in the Project outputs tab, in this order: feasibility,
+            # generate the files, estimate (Ivan, 2026-12-04): same plate and feed as drawn here
+            _QUOTE_PARTS[:] = [plv, gfeed, system]
+            v1, v2 = st.columns(2)
+            try:
+                pv, pf = plate.mesh(plv)
+                v1.plotly_chart(_mesh_fig(pv, pf, i18n.tr("Piastrina (3D, si aggiorna a ogni modifica)"), 600,
+                                          (1.3, -1.45, 1.2), far=False,
+                                          holes=holes3d.annotate("plate", plv, gfeed, system, i18n.tr)),
+                                width="stretch", config=_NO_WHEEL)
+            except Exception as ex_:
+                _diag.log_exc("3D view")
+                v1.caption(_T("Vista 3D non disponibile: {e}", e=ex_))
+            try:
+                # the whole feed turned over (base up, lit from above): seen from above a corrugated horn hid its
+                # base, seen from below the base was all one dark grey
+                bv, bf = cad.mesh(gfeed)
+                v2.plotly_chart(_mesh_fig(bv, bf, i18n.tr("Feed con la base forata (3D, si aggiorna a ogni modifica)"), 600,
+                                          (1.3, -1.45, 1.2), far=False, flip=True,
+                                          holes=holes3d.annotate("feed", plv, gfeed, system, i18n.tr)),
+                                width="stretch", config=_NO_WHEEL)
+            except Exception as ex_:
+                _diag.log_exc("3D view")
+                v2.caption(_T("Vista 3D non disponibile: {e}", e=ex_))
+            _zoom_hint()
+            _assembly_detail(plv, gfeed, system)
+        except plate.CutoffError as ex:          # which guide, its cutoff and the size it needs (mm and inch)
+            _st.error("⚠️ " + ex.text(imperial=S.get("mount_sys") == "imperial"))
+        except ValueError as ex:
+            st.error(str(ex))
+
+
+# ---------------------------------------------------------------- matching plate
+with _tab("plate"), contextlib.suppress(_Skip):
+    if not _X_WR:
+        raise _Skip
+    _need()
+    _wr_round = bool(S.get("wr_wg")) and getattr(flanges_mod.FLANGES.get(S["wr_wg"]), "shape", "") == "round"
+    st.header("Piastrina λ/4 di adattamento: guida circolare del feed → guida WR, flangia rotonda" if _wr_round else
+              "Piastrina λ/4 di adattamento: guida circolare del feed → guida rettangolare WR")
+    st.caption("Il feed a simmetria circolare irradia la polarizzazione lineare imposta dall'orientamento della guida WR: "
+               "il campo E è parallelo al lato corto 'b'. Metodo: design guide OE2IGL (openEMS), ottimizzazione HB9PZK.")
+    geo = current_geometry()
+    from feedlab.waveguide import RECT_WG, suggest_rect_wg
+    if isinstance(geo, geometry.RectHornGeometry):
+        st.info(_rect_input_info(geo))
+    else:
+        c1, c2, c3, c4 = st.columns(4, vertical_alignment="bottom")
+        if S.get("wr_wg"):                       # chosen once, in the sidebar (plate, drilling, square base)
+            wg = S["wr_wg"]
+            c1.markdown(_T("**Guida d'onda:** {wg}, flangia rotonda {name}", wg=wg, name=flanges_mod.FLANGES[wg].name)
+                        if _wr_round else _T("**Guida rettangolare:** {wg}", wg=wg))
+            c1.caption("si cambia nella barra laterale")
+        else:
+            wg = c1.selectbox("Guida rettangolare", list(RECT_WG))
+        # keyed widgets: opening a project puts its plate back here (project.apply), never the previous one
+        pol_ = c2.radio("Polarizzazione", ["Verticale", "Orizzontale"], horizontal=True, key="plate_w_pol")
+        _plate_rf_now(geo, wg)                   # another band/feed/guide: Ø and radius follow it, never the old ones
+        dcirc = c3.number_input("Ø guida circolare del feed (mm)", 0.5, 100.0, step=0.001,
+                                format="%.3f", key="plate_w_dcirc")
+        rr = c4.number_input("Raggio angoli apertura (mm)", 0.0, 5.0, step=0.05,
+                             key="plate_w_rr", help="raggio della fresa: angoli arrotondati compensati sulla larghezza (HB9PZK)")
+        opt = st.checkbox("Versione ottimizzata (b e spessore corretti con openEMS)", True, key="plate_w_opt")
+        from feedlab import flanges
+        S["plate_rf"] = ("V" if pol_ == "Verticale" else "H", float(dcirc), float(rr), bool(opt))
+        _mu = S.get("mount_ui") or {}
+        holes_on, system = bool(_mu.get("holes")), _mu.get("system", "metric")
+        base_holes, hole_dia, thread = _mu.get("base_holes", "flange"), _mu.get("hole_dia"), _mu.get("thread")
+        _cbore, cb_dia, cb_depth = bool(_mu.get("cbore")), _mu.get("cb_dia"), _mu.get("cb_depth")
+        pscrew, pins, plate_head, plate_tap = _mu.get("plate_screw"), bool(_mu.get("pins", True)), \
+            _mu.get("plate_head", "auto"), bool(_mu.get("plate_tap"))
+        _outer, _outer_r, _pt = _mu.get("outer_mm"), _mu.get("outer_r", 0.0), _mu.get("plate_t")
+        _round_fl = wg in flanges.FLANGES and flanges.FLANGES[wg].shape == "round"
+        _scr = flanges.screw_for(wg, system) if wg in flanges.FLANGES else None
+        if holes_on:
+            st.info(_T("Fori di montaggio: schema \"{s}\" (si sceglie nella scheda 🔩 Montaggio).",
+                       s=i18n.tr(_mu.get("scheme_title", ""))))
+        else:
+            st.caption(i18n.tr("Nessun foro di montaggio: si scelgono nella scheda 🔩 Montaggio."))
+        pol_c = "V" if pol_ == "Verticale" else "H"
+        try:
+            pl = plate.design_plate(S.f_ghz, wg, dcirc, pol_c, rr, opt, holes=system if holes_on else None,
+                                    plate_screw=pscrew, base_holes=base_holes, hole_dia=hole_dia, thread=thread,
+                                    cbore=_cbore, cb_depth=cb_depth, cb_dia=cb_dia, pins=pins, plate_t=_pt,
+                                    plate_head=plate_head, plate_tap=plate_tap, outer_mm=_outer, outer_r=_outer_r,
+                                    plate_hole_dia=_mu.get("plate_hole_dia"), plate_cb_dia=_mu.get("plate_cb_dia"),
+                                    plate_cb_depth=_mu.get("plate_cb_depth"), guide_screw=_mu.get("guide_screw"))
+            new_cfg = {"wg": wg if holes_on else None, "system": system, "pol": pol_c, "plate_screw": pscrew,
+                       "plate_t": pl.body_t if holes_on else None, "base_holes": base_holes, "hole_dia": hole_dia,
+                       "thread": thread, "cbore": _cbore, "cb_depth": cb_depth, "cb_dia": cb_dia, "pins": pins,
+                       "plate_head": plate_head, "plate_tap": plate_tap, "plate_hole_dia": _mu.get("plate_hole_dia"),
+                       "plate_cb_dia": _mu.get("plate_cb_dia"), "plate_cb_depth": _mu.get("plate_cb_depth"),
+                       # same keys as the mounting tab: without guide_t the two tabs replaced mount_cfg in turn at
+                       # every run, so the drawings/STEP just generated vanished at the next click and the assembly
+                       # PDF never had its production page (check 1.0.4)
+                       "guide_t": _mu.get("guide_t"), "guide_screw": _mu.get("guide_screw")}
+            if new_cfg != (S.get("mount_cfg") or {"wg": None}) and (holes_on or (S.get("mount_cfg") or {}).get("wg")):
+                S["mount_cfg"] = new_cfg
+                geometry.MOUNT.update(new_cfg)
+                S["_mount_changed"] = True
+                for k in ("pdf", "step", "stl", "plate_pdf", "plate_step"):
+                    S.pop(k, None)
+            _gf = current_geometry()                 # screws follow the feed base thickness (sidebar)
+            if pl.mount is not None and getattr(_gf, "mount", None) is not None and \
+                    _gf.mount.flange.wg == pl.mount.flange.wg:
+                pl.mount.screw_len, pl.mount.screw_len_label = _gf.mount.screw_len, _gf.mount.screw_len_label
+                pl.mount.screw_in, pl.mount.guide_in = _gf.mount.screw_in, _gf.mount.guide_in
+            m1, m2, m3, m4 = st.columns(4)
+            m1.metric("Apertura a", f"{pl.a:.3f} mm"); m2.metric("Apertura b", f"{pl.b:.3f} mm")
+            m3.metric("Spessore", f"{pl.thickness:.3f} mm", f"± {pl.tolerance:.3f} mm", **_INFO_DELTA)
+            m4.metric("Z0 intermedia", f"{pl.z0:.0f} Ω")
+            w = RECT_WG[wg]
+            st.write(f"{wg}: {w.a_mm} × {w.b_mm} mm (fc TE10 {w.fc_te10_ghz:.2f} GHz) · guida circolare Ø{dcirc:.3f} mm "
+                     f"(fc TE11 {299.792458 / (1.706 * dcirc):.2f} GHz)")
+            if pl.mount is not None:
+                mm_ = pl.mount
+                # the feed as it is built (a thin base shortens the screws and taps the holes through): the same
+                # numbers as the production check, not the plate's first guess («hole 10 mm deep» in a 3 mm base)
+                _gf = current_geometry()
+                _fm = getattr(_gf, "mount", None) or mm_
+                _tb = float(_gf.params.get("flange_thickness", 0.0))
+                _deep = max(((h.depth or 0.0) for h in _fm.feed_holes
+                             if h.kind == 'tap' and flanges_mod.hole_role(h) == 'plate' and h.depth), default=0.0)
+                if mm_.base_holes == "tap":
+                    _txt = [_T("Flangia {wg} {name}: fori filettati {th} passanti nella base; le viti della guida "
+                               "attraversano flangia e piastrina e si avvitano nella base.",
+                               wg=mm_.flange.wg, name=mm_.flange.name, th=mm_.thread)]
+                elif any(h.kind == "tap" for h in mm_.plate_holes):
+                    _rel = [h.dia for h in mm_.feed_holes if flanges.hole_role(h) == "flange"]
+                    _txt = [_T("Flangia {wg} {name}: le viti della guida ({screw}) si avvitano nella piastrina (6H); "
+                               "nella base del feed fori passanti Ø{d:g}.", wg=mm_.flange.wg, name=mm_.flange.name,
+                               screw=mm_.screw, d=max(_rel)) if _rel else
+                            _T("Flangia {wg} {name}: le viti della guida ({screw}) si avvitano nella piastrina (6H); "
+                               "nessun foro della flangia nella base del feed.", wg=mm_.flange.wg, name=mm_.flange.name,
+                               screw=mm_.screw)]
+                elif any(h.cb_dia for h in mm_.feed_holes):
+                    _txt = [_T("Flangia {wg} {name}: viti {screw} dal lato del feed, con la testa nella lamatura della base; "
+                               "attraversano base e piastrina e si avvitano nella flangia della guida.",
+                               wg=mm_.flange.wg, name=mm_.flange.name, screw=mm_.screw)]
+                else:
+                    _txt = [_T("Flangia {wg} {name}: fori passanti nella base e nella piastrina; viti {screw} dal lato del "
+                               "feed con la testa appoggiata sulla base, avvitate nella flangia della guida.",
+                               wg=mm_.flange.wg, name=mm_.flange.name, screw=mm_.screw)]
+                if mm_.plate_screw:
+                    _txt += [_T("4 viti piastra→feed {ps} × {ln} a testa piana Phillips, a filo nella svasatura (lato guida).",
+                                ps=mm_.plate_screw, ln=mm_.screw_len_label) if mm_.plate_head == "flat" else
+                             _T("4 viti piastra→feed {ps} × {ln} a testa cilindrica Phillips, con la testa nella lamatura (lato guida).",
+                                ps=mm_.plate_screw, ln=mm_.screw_len_label) if mm_.plate_head == "pan" else
+                             _T("4 viti piastra→feed {ps} × {ln} a brugola, con la testa nella lamatura (lato guida).",
+                                ps=mm_.plate_screw, ln=mm_.screw_len_label),
+                             _T("Nel feed la vite entra {a} mm; foro profondo {b} mm, filettato per {c} mm.",
+                                a=f"{_fm.screw_in:.1f}", b=f"{_deep:.0f}", c=f"{_fm.tap_depth:.1f}") if _deep else
+                             _T("Nel feed la vite entra {a} mm; fori filettati passanti nella base di {b} mm.",
+                                a=f"{_fm.screw_in:.1f}", b=f"{_tb:.2f}")]
+                if any(h.kind == "dowel" for h in mm_.plate_holes):
+                    _txt.append(i18n.tr("4 fori per i pin di allineamento della flangia."))
+                if any(h.kind == "pin" for h in mm_.plate_holes):
+                    _txt.append(i18n.tr("2 spine di centraggio piastra–feed."))
+                if pl.pocket_depth > 0.005:
+                    _txt.append(_T("Corpo piastrina {t} mm con tasca Ø{d} × {p} mm sul lato feed (prolunga la guida "
+                                   "circolare; la parte λ/4 resta invariata).",
+                                   t=f"{pl.body_t:.2f}", d=f"{pl.circ_diam:.3f}", p=f"{pl.pocket_depth:.2f}"))
+                _txt.append(i18n.tr("La foratura è applicata anche al feed (PDF foglio 2 e STEP nella scheda Disegno & STEP)."))
+                st.info(" ".join(_txt))
+                for w_ in mm_.warnings:
+                    st.warning(w_)
+            base = WORK / f"plate_{wg}_{S.f_ghz:g}GHz_{pl.polarization}".replace(".", "p")
+            pname = _filenames.pick(st, base.name, "plate")
+            b1, b2 = st.columns(2)
+            if b1.button("📄 Disegno PDF piastrina"):
+                S["plate_pdf"] = Path(plate.drawing_pdf(pl, base.with_suffix(".pdf"), S.material)).read_bytes()
+            if S.get("plate_pdf"):
+                b1.download_button("Scarica PDF", S["plate_pdf"], file_name=pname + ".pdf", mime="application/pdf")
+            if b2.button("🧊 STEP piastrina"):
+                S["plate_step"] = Path(plate.export_step(pl, base.with_suffix(".step"))).read_bytes()
+            if S.get("plate_step"):
+                b2.download_button("Scarica .stp", S["plate_step"], file_name=pname + ".stp", mime="model/step")
+            # front view preview
+            fig = go.Figure()
+            h = pl.outer / 2
+            if pl.shape != "round" and pl.outer_r > 0.01:        # square with rounded corners
+                rc = pl.outer_r
+                fig.add_shape(type="path", line=dict(color="black"), fillcolor="rgba(201,162,39,0.5)",
+                              path=(f"M {-h + rc},{-h} L {h - rc},{-h} Q {h},{-h} {h},{-h + rc} L {h},{h - rc} "
+                                    f"Q {h},{h} {h - rc},{h} L {-h + rc},{h} Q {-h},{h} {-h},{h - rc} "
+                                    f"L {-h},{-h + rc} Q {-h},{-h} {-h + rc},{-h} Z"))
+            else:
+                fig.add_shape(type="circle" if pl.shape == "round" else "rect", x0=-h, y0=-h, x1=h, y1=h,
+                              line=dict(color="black"), fillcolor="rgba(201,162,39,0.5)")
+            aa, bb = (pl.a, pl.b) if pl.polarization == "V" else (pl.b, pl.a)
+            fig.add_shape(type="rect", x0=-aa / 2, y0=-bb / 2, x1=aa / 2, y1=bb / 2, line=dict(color="black"), fillcolor="white")
+            fig.add_shape(type="circle", x0=-dcirc / 2, y0=-dcirc / 2, x1=dcirc / 2, y1=dcirc / 2, line=dict(dash="dash", color="gray"))
+            wa, wb = (w.a_mm, w.b_mm) if pl.polarization == "V" else (w.b_mm, w.a_mm)
+            fig.add_shape(type="rect", x0=-wa / 2, y0=-wb / 2, x1=wa / 2, y1=wb / 2, line=dict(dash="dot", color="blue"))
+            if pl.mount is not None:
+                for hl in pl.mount.plate_holes:
+                    col_ = {"flange": "black", "plate": "magenta", "pin": "#8a9099"}[flanges.hole_role(hl)]   # pins: silver, never green
+                    fig.add_shape(type="circle", x0=hl.x - hl.dia / 2, y0=hl.y - hl.dia / 2, x1=hl.x + hl.dia / 2,
+                                  y1=hl.y + hl.dia / 2, line=dict(color=col_))
+                    if hl.kind in ("cbore", "csk"):
+                        fig.add_shape(type="circle", x0=hl.x - hl.cb_dia / 2, y0=hl.y - hl.cb_dia / 2, x1=hl.x + hl.cb_dia / 2,
+                                      y1=hl.y + hl.cb_dia / 2, line=dict(color="magenta"))
+            fig.add_annotation(x=0, y=0, ax=0 if pl.polarization == "V" else -40, ay=40 if pl.polarization == "V" else 0,
+                               text="E", showarrow=True, arrowcolor="red", arrowhead=2, arrowwidth=2)
+            _hv = h / FILL_3D                         # the plate fills 90 % of the square view, not a wide strip
+            fig.update_layout(height=460, margin=dict(l=40, r=10, t=40, b=40),
+                              xaxis=dict(range=[-_hv, _hv], title="mm", constrain="domain"),
+                              yaxis=dict(range=[-_hv, _hv], scaleanchor="x", constrain="domain"), title="Vista frontale (lato feed)")
+            v1, v2 = st.columns(2)
+            v1.plotly_chart(fig, width="stretch")
+            try:                                      # 3D model of the plate (same solid as the STEP file)
+                pv, pf = plate.mesh(pl)
+                from feedlab import holes3d as _h3
+                _sys = S.get("mount_sys") or "metric"
+                # same look and behaviour as the mounting tab: smooth metal, edges, holes with their tooltip, 90 %
+                v2.plotly_chart(_mesh_fig(pv, pf, i18n.tr("Vista 3D della piastrina"), 460, (1.2, -1.4, 1.1), far=False,
+                                          holes=_h3.annotate("plate", pl, current_geometry(), _sys, i18n.tr)
+                                          if pl.mount is not None else None),
+                                width="stretch", config=_NO_WHEEL)
+                _zoom_hint(v2)
+            except Exception as ex_:
+                _diag.log_exc("3D view")
+                v2.caption(_T("Vista 3D non disponibile: {e}", e=ex_))
+            _gb = current_geometry()                  # the feed base, drilled like the plate: check the counterbores
+            if holes_on and getattr(_gb, "mount", None) is not None:
+                st.subheader("Feed con la base forata (3D, ruotabile)")
+                _cbs = [hh for hh in _gb.mount.feed_holes if hh.kind == "cbore_back"]
+                if _cbs and not _cbs[0].cb_depth:
+                    st.info(_T("Fori passanti Ø{d:g} mm senza lamatura: la testa della vite si appoggia sulla base "
+                               "(lato tromba); base spessa {t:.2f} mm.", d=_cbs[0].dia, t=_gb.params["flange_thickness"]))
+                elif _cbs:
+                    st.info(_T("Lamature sul lato tromba della base (dove escono le teste delle viti): Ø{d:g} mm, profonde "
+                               "{k:g} mm; base spessa {t:.2f} mm, sotto la testa restano {r:.2f} mm.",
+                               d=_cbs[0].cb_dia, k=_cbs[0].cb_depth, t=_gb.params["flange_thickness"],
+                               r=_gb.params["flange_thickness"] - _cbs[0].cb_depth))
+                if _cbs:
+                    for _n in getattr(_gb, "notes", []) or []:          # heads under the horn, counterbore past the edge
+                        if "teste delle viti" in _n or "troppo sottile per la lamatura" in _n or "sovrasta" in _n:
+                            st.warning(_n)
+                        elif "allargata" in _n:
+                            st.info(_n)
+                try:
+                    bv, bf = cad.mesh(_gb)                 # whole feed, base drilled like the plate
+                    from feedlab import holes3d as _h3
+                    # the whole feed, base down, like the mounting tab: smooth metal, edges, holes with their tooltip,
+                    # 90 % of the frame; wheel scrolls the page, Ctrl + wheel zooms (Ivan, 2026-12-04)
+                    st.plotly_chart(_mesh_fig(bv, bf, i18n.tr("Feed: in basso la base (faccia verso la piastrina, z = 0) "
+                                                              "con fori e lamature, in alto l'apertura"), 720,
+                                              (1.6, -1.6, 0.6), far=False,
+                                              holes=_h3.annotate("feed", pl, _gb, S.get("mount_sys") or "metric", i18n.tr)),
+                                    width="stretch", config=_NO_WHEEL)
+                    _zoom_hint()
+                    st.caption("Passa col mouse su un foro per vederne diametro, filetto e lamatura. "
+                               "STEP/STL e disegno PDF (foglio della flangia) riportano gli stessi fori.")
+                except Exception as ex_:
+                    _diag.log_exc("3D view")
+                    st.caption(_T("Vista 3D non disponibile: {e}", e=ex_))
+        except plate.CutoffError as ex:          # which guide, its cutoff and the size it needs (mm and inch)
+            _st.error("⚠️ " + ex.text(imperial=S.get("mount_sys") == "imperial"))
+        except ValueError as ex:
+            st.error(str(ex))
+
+
+# ---------------------------------------------------------------- coaxial input (23-6 cm, and 3 cm with SMA)
+with _tab("coax"), contextlib.suppress(_Skip):
+    if _X_WR:
+        raise _Skip
     _need()
     st.header("🔌 Ingresso coassiale")
     from feedlab import probe as _probe
     geo = current_geometry()
     st.caption("Il feed si alimenta con una sonda coassiale: un connettore N o SMA avvitato sulla parete della guida "
                "d'ingresso, con il pin (o un tondino saldato al pin) che entra nella guida. Il fondo della guida è "
-               "chiuso da una piastra piana (backshort). FeedLab LSC calcola dove fare i fori e li mette nel modello "
+               "chiuso da una piastra piana (backshort). FeedLab LSCX calcola dove fare i fori e li mette nel modello "
                "3D, nello STEP/STL e nel disegno PDF.")
     k1, k2 = st.columns(2)
     _cons = list(_probe.CONNECTORS)
@@ -2974,7 +3731,7 @@ def _out_save(files: dict, name: str) -> None:
         S["outputs_saved"] = ("err", name, str(e))
 
 
-with tabs[9]:
+with _tab("output"):
     st.header("📦 Output di progetto")
     st.caption("Scegli quali documenti generare: PDF delle simulazioni e dei disegni, tabella di tutte le quote e i dati, "
                "risultati openEMS, report completo e il file di progetto (.json), che si può scambiare e riaprire in "
@@ -2983,6 +3740,13 @@ with tabs[9]:
         st.info(_T("Per iniziare seleziona: {m}.", m=", ".join(i18n.tr(x) for x in _missing())))
     else:
         from feedlab import project as _project, report as _report
+        # 3 cm with a WR output, as in FeedLab 1.1.0: mechanical feasibility of feed + plate before the files
+        if _X_WR and len(_QUOTE_PARTS) == 3:
+            try:
+                _production_check(*_QUOTE_PARTS)
+            except Exception as ex_:
+                _diag.log_exc("production check")
+                st.caption(_T("Controllo di produzione non disponibile: {e}", e=ex_))
         # Grouped by kind: report, simulations, drawings, fabrication files, data (same order in every language).
         OUT_GROUPS = [
             (None, [("full", "📄 Report completo di progetto (PDF)", True)]),
@@ -2990,8 +3754,11 @@ with tabs[9]:
                              ("openems", "🖥️ Simulazioni openEMS del feed (PDF)", False),
                              ("dish", "📡 Parabola: dati ed efficienza (PDF)", False),
                              ("simx", "🧪 Script per simulatori: openEMS + macro CST", False)]),
-            ("Disegni meccanici", [("feed", "📐 Disegno del feed (PDF)", False)]),
-            ("File di produzione", [("cad", "🧊 Modello 3D del feed (STEP + STL)", False)]),
+            ("Disegni meccanici", [("feed", "📐 Disegno del feed (PDF)", False),
+                                   *([("plate", "🔲 Disegno della piastrina λ/4 (PDF)", False),
+                                      ("assembly", "🔩 Montaggio feed + piastrina (PDF)", False)] if _X_WR else [])]),
+            ("File di produzione", [("cad", "🧊 Modello 3D del feed (STEP + STL)", False),
+                                    *([("plate3d", "🧊 Modello 3D della piastrina (STEP + STL)", False)] if _X_WR else [])]),
             ("Dati", [("data", "📋 Tabella di tutte le quote e i dati (PDF + CSV)", False),
                       ("json", "💾 File di progetto (.json)", True)]),
         ]
@@ -3121,11 +3888,21 @@ with tabs[9]:
                         else "application/octet-stream")
                 st.download_button(f"⬇️ {name}", data, file_name=name, mime=mime, key=f"dl_{name}")
         # price ESTIMATE, package for the quote and online workshops (as in FeedLab, adapted to sheet + tube feeds)
-        try:
-            _quote_section(current_geometry())
-        except Exception as ex_:
-            _diag.log_exc("cost estimate")
-            st.caption(_T("Stima dei costi non disponibile: {e}", e=ex_))
+        if _X_WR:       # 3 cm with a WR output: FeedLab's CNC estimate of feed + plate and the CNC workshops
+            if len(_QUOTE_PARTS) == 3:
+                try:
+                    _quote_section_cnc(*_QUOTE_PARTS[:2])
+                except Exception as ex_:
+                    _diag.log_exc("cost estimate")
+                    st.caption(_T("Stima dei costi non disponibile: {e}", e=ex_))
+            else:
+                st.caption("La stima del prezzo compare dopo aver scelto lo schema di montaggio nella scheda 🔩 Montaggio feed + piastrina.")
+        else:
+            try:
+                _quote_section(current_geometry())
+            except Exception as ex_:
+                _diag.log_exc("cost estimate")
+                st.caption(_T("Stima dei costi non disponibile: {e}", e=ex_))
     st.divider()
     # the three ways to open a project, side by side (they wrap on narrow windows)
     _oc = st.columns(3, gap="large")
@@ -3283,16 +4060,18 @@ def _measure_tab(geo, dish, f0):
     app_measure.render(S, geo, dish, f0, _measure_sim_s11, _measure_sim_pattern)
 
 
-with tabs[10], contextlib.suppress(_Skip):
+with _tab("measure"), contextlib.suppress(_Skip):
     _need()
     _measure_tab(current_geometry(), S.dish or wizard.dish_from_prime(600, 0.6), S.f_ghz)
 
-# ---------------------------------------------------------------- septum feeds (FeedLab LSC, phase 2)
-with tabs[11]:
+# ---------------------------------------------------------------- septum feeds (FeedLab LSCX, phase 2)
+with _tab("septum"), contextlib.suppress(_Skip):
+    if _X:                                           # 3 cm = FeedLab 1.1.0: no septum tab
+        raise _Skip
     from feedlab import app_septum
     app_septum.render(S)
 
-with tabs[-1]:
+with _tab("credits"):
     from feedlab import credits as _credits
     _credits.render(st)
 

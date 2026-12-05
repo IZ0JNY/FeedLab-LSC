@@ -1,4 +1,4 @@
-"""FeedLab LSC: feed + dish in one openEMS model (Bill KB2SA), KB2SA feed (N, two probes) on a prime-focus dish at
+"""FeedLab LSCX: feed + dish in one openEMS model (Bill KB2SA), KB2SA feed (N, two probes) on a prime-focus dish at
 1296 MHz, 100 cells/λ in the feed, 20 cells/λ in the air and on the dish. DISH_D (mm, default 1000), DISH_PORT (probe
 fed, 1 or 2), DISH_FOCUS (mm from the feed aperture, default −65: KB2SA found the focus 65 mm inside this feed;
 FeedLab's fast model does not see the choke). Full results.json -> fdtd/runs/ (artifact), summary -> fdtd/results/dish_kb2sa_D<D>_p<port>.json."""

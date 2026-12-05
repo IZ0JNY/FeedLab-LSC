@@ -63,8 +63,8 @@ def test_existing_folder_is_reported_and_output_kept():
 
 
 def test_own_identity_next_to_feedlab():
-    """FeedLab LSC installs next to FeedLab: another AppId, folder, registry key and taskbar id."""
+    """FeedLab LSCX installs next to FeedLab: another AppId, folder, registry key and taskbar id."""
     iss = (ROOT / "windows" / "feedlab.iss").read_text(encoding="utf-8-sig")
     assert "6E3F2A41-9B0C-4E5D-A7C2-2F1E0D5B8C47" not in iss          # FeedLab's AppId
-    assert "DefaultDirName={localappdata}\Programs\FeedLab-LSC" in iss and 'Subkey: "Software\FeedLab-LSC"' in iss
-    assert 'AppUserModelID: "IZ0JNY.FeedLabLSC"' in iss and "OutputBaseFilename=FeedLab-LSC-Setup-" in iss
+    assert "DefaultDirName={localappdata}\Programs\FeedLab-LSCX" in iss and 'Subkey: "Software\FeedLab-LSC"' in iss
+    assert 'AppUserModelID: "IZ0JNY.FeedLabLSC"' in iss and "OutputBaseFilename=FeedLab-LSCX-Setup-" in iss

@@ -303,3 +303,46 @@ def test_unc_holes_are_standard_inch_drills():
     assert flanges.inch_drill(0, flanges.TAP_DRILL_IN["4-40 UNC"])[0] == "#43"
     mm = flanges.mount("WR-12", "metric")                 # metric: unchanged, no inch drill
     assert not [h for h in mm.plate_holes + mm.feed_holes if "punta" in h.callout]
+
+
+def test_round_flange_pins_are_short():
+    """MIL round flanges: the pins stick out ~2.54 mm, so the dowel hole in the feed base is only what is left after
+    the plate (Ivan, 2026-12-04: «the alignment pins are MUCH shorter»)."""
+    from feedlab import flanges
+    m = flanges.mount("WR-22", "imperial", "V", 4.0, 47.088, plate_t=1.72)
+    dw = [h for h in m.feed_holes if h.kind == "dowel"]
+    assert dw and all(h.depth == pytest.approx(round(2.54 - 1.72 + 0.5, 1)) for h in dw)
+    thick = flanges.mount("WR-22", "imperial", "V", 4.0, 47.088, plate_t=3.0)
+    assert not [h for h in thick.feed_holes if h.kind == "dowel"]
+
+
+def test_guide_screw_can_be_chosen():
+    """Any metric or UNC waveguide screw (Ivan, 2026-12-04), yellow warning when it does not pass the flange holes."""
+    from feedlab import flanges
+    m = flanges.mount("WR-42", "metric", "V", 9.0, 24.048, guide_screw="4-40 UNC")
+    assert m.screw == "4-40 UNC"
+    big = flanges.mount("WR-42", "metric", "V", 9.0, 24.048, guide_screw="M4")
+    assert big.screw == "M4" and any("M4" in w for w in big.warnings)
+
+
+
+def test_counterbore_warning_70_percent_or_1_mm_at_24ghz():
+    """Ivan, 2026-12-05: the deep-counterbore warning starts at 70 % of the plate (was 40 %); at 24 GHz (light feeds)
+    when less than 1 mm is left under the head. His WR-42 plate with M2.5 Ø5.5 × 2.5 in 3.59 mm (1.09 mm left) and
+    the manual's M2 Ø4.4 × 2.1 have no warning; 3.4 mm with M2.5 (0.9 mm left) has it."""
+    def warned(screw, t, f=24.048, wg="WR-42"):
+        m = flanges.mount(wg, "metric", "V", 9.5, f, plate_screw=screw, plate_t=t, plate_head="allen")
+        return any("restano" in w or "%" in w for w in m.warnings)
+    assert not warned("M2.5", 3.59) and not warned("M2", 3.59) and warned("M2.5", 3.4)
+    assert flanges.cbore_too_deep(2.5, 3.5, 10.368) and not flanges.cbore_too_deep(2.4, 3.5, 10.368)   # 71 % / 69 %
+
+
+def test_auto_head_at_24ghz_uses_the_same_1_mm():
+    """The automatic plate→feed screw choice switches to M2 Phillips pan heads with the same 1 mm left under the head
+    as the counterbore warning (24 GHz): the axial corrugated 3.40 mm plate no longer keeps M2.5 with a warning;
+    Ivan's 3.59 mm plate keeps M2.5 socket heads."""
+    m = flanges.mount("WR-42", "metric", "V", 9.5, 24.048, plate_screw="M2.5", plate_t=3.40, plate_head="auto")
+    assert not any("restano" in w or "%" in w for w in m.warnings)
+    assert any("Phillips" in w for w in m.warnings)
+    m = flanges.mount("WR-42", "metric", "V", 9.5, 24.048, plate_screw="M2.5", plate_t=3.59, plate_head="auto")
+    assert not any("Phillips" in w or "restano" in w for w in m.warnings)

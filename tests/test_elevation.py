@@ -1,4 +1,4 @@
-"""FeedLab LSC: one working elevation for the app, the dish in the 3D at that elevation, and the openEMS / CST
+"""FeedLab LSCX: one working elevation for the app, the dish in the 3D at that elevation, and the openEMS / CST
 scripts that give T antenna and G/T at it by the ANTC method of Bill KB2SA (Ivan, 2026-12-05)."""
 import importlib.util
 import io

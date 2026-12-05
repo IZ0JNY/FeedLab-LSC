@@ -17,7 +17,7 @@ def test_tiers():
         ("Alluminio", "Aluminium", 5), ("Ottone", "Brass", 10), ("Rame", "Copper", 20),
         ("Argento", "Silver", 50), ("Oro", "Gold", 100), ("Platino", "Platinum", None)]
     q = parse_qs(urlparse(donate.url(20, ACC)).query)
-    assert q == {"business": [ACC], "amount": ["20"], "currency_code": ["EUR"], "item_name": ["FeedLab LSC"]}
+    assert q == {"business": [ACC], "amount": ["20"], "currency_code": ["EUR"], "item_name": ["FeedLab LSCX"]}
     assert "amount" not in donate.url(None, ACC)
 
 

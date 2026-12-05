@@ -39,7 +39,8 @@ def test_overrides_and_tunables():
 
 def test_not_in_lsc_wizard_but_translated():
     d = wizard.dish_from_prime(1200, 0.8)
-    assert "iz0jny" not in [c.kind for c in wizard.recommend(d, 10.368, quick_sim=False)]      # FeedLab LSC
+    assert "iz0jny" not in [c.kind for c in wizard.recommend(d, 5.76, quick_sim=False)]        # FeedLab LSCX, 6 cm
+    assert "iz0jny" in [c.kind for c in wizard.recommend(d, 10.368, quick_sim=False)]          # 3 cm: FeedLab
     assert i18n.tr(geometry.RETIRED_FEED_TYPES["iz0jny"], "en") == "Dual-Flare, IZ0JNY"
 
 
@@ -70,10 +71,13 @@ def test_cnc_outer_profile_keeps_the_inside(mode):
     outer = [(z, r) for r, z in g1.polygons[0][n:] if z > ft + 1e-6][::-1]
     rs = [r for z, r in outer[:3]]
     assert rs == sorted(rs)
-    # the Axial Corrugated input tube is never changed (it joins the corrugated head)
+    # Axial Corrugated (1.1.0): the body under the corrugated head can be filled, the head and the bore never change
+    w0 = geometry.build("axial_corrugated", 10.368, fD=0.65)
     geometry.OUTER_PROFILE["mode"] = mode
     try:
         w = geometry.build("axial_corrugated", 10.368, fD=0.65)
     finally:
         geometry.OUTER_PROFILE["mode"] = "wall"
-    assert "outer_profile" not in w.params
+    assert w.params.get("outer_profile") == mode
+    assert w.polygons[1].tolist() == w0.polygons[1].tolist()
+    assert min(r for r, z in w.polygons[0]) == min(r for r, z in w0.polygons[0])

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Receive chain around the feed, for G/T (FeedLab LSC): mesh of the dish, feed support struts, isolation between
+"""Receive chain around the feed, for G/T (FeedLab LSCX): mesh of the dish, feed support struts, isolation between
 the two probes, loss between the probe and the LNA.
 
 The same functions are used by the fast laboratory (feedlab.explore) and by the openEMS deep analysis

@@ -303,7 +303,7 @@ def _phase_centre_mm(sections: tuple, f0: float, fD: float, blk: float) -> float
 
 
 def dish_option(S, geo, dish, key: str = "oems_dish", default: bool = False) -> tuple[dict, bool]:
-    """FeedLab LSC, option «Feed + parabola»: the prime-focus dish and its struts in the same model as the feed
+    """FeedLab LSCX, option «Feed + parabola»: the prime-focus dish and its struts in the same model as the feed
     (Bill KB2SA). Returns (openems_sim.dish_payload or {}, both probes). default=True in the «⑥ Feed+Dish
     simulation» sub-tab: the 3D dish + feed and the feed position are shown at once (Ivan, 2026-12-05)."""
     on = st.checkbox("Feed + parabola nello stesso modello", default, key=key,
@@ -455,7 +455,7 @@ def _new_section(S, geo, dish):
         return
     f0 = geo.f_ghz
     st.markdown(i18n.tr("**Feed:** {name} a {f:g} GHz · apertura Ø{d:.2f} mm · lunghezza {l:.1f} mm — quote dalla "
-                        "scheda *Progetto feed* / *Laboratorio*.").format(name=i18n.tr(geometry.FEED_TYPES[geo.kind]),
+                        "scheda *Progetto feed* / *Laboratorio*.").format(name=i18n.tr(geometry.feed_name(geo.kind)),
                                                                         f=f0, d=2 * geo.r_aperture, l=geo.z_aperture))
     mode = st.radio("Tipo di analisi", ["Singola simulazione", "Convergenza della mesh", "Sweep di un parametro"],
                     horizontal=True, key="oems_mode")
@@ -484,7 +484,7 @@ def _new_section(S, geo, dish):
                                  key="oems_grad", help="più basso = transizione più dolce, più celle")
     lau = getattr(geo, "coax", None)
     if lau is not None:
-        # FeedLab LSC: the feed is fed by its coaxial probe (N/SMA) in front of the backshort, 50 Ω lumped port
+        # FeedLab LSCX: the feed is fed by its coaxial probe (N/SMA) in front of the backshort, 50 Ω lumped port
         sym = 1                 # the probe needs the full model (no symmetry wall, see openems_sim.effective_symmetry)
         c[2].caption(i18n.tr("Simmetria: modello intero (la sonda coassiale non è simmetrica)"))
         st.info(i18n.tr("Ingresso coassiale: connettore {con}, sonda Ø {d:.1f} mm lunga {l:.1f} mm a {z:.1f} mm dal "
@@ -940,7 +940,7 @@ def _dish_partner(r, done) -> str:
 
 
 def _dish_view(S, results, done, spec):
-    """FeedLab LSC: results of the feed + dish model (gain, S12, axial ratio, pattern, G/T against elevation)."""
+    """FeedLab LSCX: results of the feed + dish model (gain, S12, axial ratio, pattern, G/T against elevation)."""
     from feedlab import dish_fullwave
     rows, analyses = [], []
     for label, r0 in results:
@@ -1049,7 +1049,7 @@ def _dish_view(S, results, done, spec):
 
 
 def _cst_farfield_section():
-    """FeedLab LSC: G/T against elevation from a CST far field of the whole antenna (the ANTC input of Bill KB2SA)."""
+    """FeedLab LSCX: G/T against elevation from a CST far field of the whole antenna (the ANTC input of Bill KB2SA)."""
     from feedlab import dish_fullwave
     with st.expander("📥 Campo lontano CST dell'antenna intera: T antenna e G/T in funzione dell'elevazione"):
         st.caption("Per chi simula parabola + feed in CST, come Bill KB2SA: esporta il campo lontano (Farfield > Export, "

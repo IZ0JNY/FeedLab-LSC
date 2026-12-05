@@ -246,14 +246,16 @@ def _assembly_pages(pdf, proj, S):
     g_screw = ""
     if scheme != "none" and wg in flanges.FLANGES:
         g_screw = (mu.get("thread") if mu.get("base_holes") == "tap" and mu.get("thread") else
-                   flanges.screw_for(wg, system))
+                   mu.get("guide_screw") or flanges.screw_for(wg, system))
     p_screw = flanges.plate_screw_name(mu["plate_screw"], system) if mu.get("plate_screw") else ""
     title = "\n".join(textwrap.wrap(_tr(mounting.SCHEMES.get(scheme, ("—",))[0]), 62)) or "—"
     rows = [("Schema di montaggio", title),
             ("Guida d'onda, flangia rotonda" if _round_flange(wg) else "Guida d'onda rettangolare", _fmt(wg)),
             ("Viti della flangia", g_screw or "—"),
             ("Viti piastrina → feed", p_screw or "—"), ("Spessore della piastrina (mm)", _fmt((proj.get("plate") or {}).get("body_t"), 3)),
-            ("Spessore della base del feed (mm)", _fmt(proj["geometry"]["params"].get("flange_thickness"), 3)),
+            ("Spessore della base del feed (mm)", _tr("— (fondo del cilindro pieno)")
+             if proj["geometry"]["params"].get("base_merged") else
+             _fmt(proj["geometry"]["params"].get("flange_thickness"), 3)),
             ("Lunghezza del feed (mm)", _fmt(proj["geometry"].get("length_mm"), 2))]
     _table(fig.add_axes([0.06, 0.66, 0.88, 0.26]), rows, (0.36, 0.64))
     try:
@@ -301,7 +303,7 @@ def _production_page(pdf, proj, S):
     fig.text(0.06, 0.045, "\n".join(textwrap.wrap(_tr(
         "Soglie: fori coassiali entro 0.01 mm · gioco nei fori passanti ≥ 0.05 mm · filetto ≥ 1 × d (sotto 0.6 × d si "
         "spana) · metallo ≥ 0.8 mm verso il bordo, ≥ 0.6 mm tra due fori, ≥ 0.8 mm verso la guida circolare e sotto i "
-        "fori ciechi · lamatura ≤ 40 % dello spessore della piastrina."), 150)), fontsize=6.5, color="0.35")
+        "fori ciechi · lamatura < 70 % dello spessore della piastrina (a 24 GHz almeno 1 mm sotto la testa)."), 150)), fontsize=6.5, color="0.35")
     pdf.savefig(fig)
 
 
@@ -334,7 +336,7 @@ def _cover(pdf, proj):
     i = proj["inputs"]
     r = proj.get("results") or {}
     fig = _fig()
-    fig.text(0.5, 0.80, "FeedLab LSC", ha="center", fontsize=30, weight="bold", color="#12324f")
+    fig.text(0.5, 0.80, "FeedLab LSCX", ha="center", fontsize=30, weight="bold", color="#12324f")
     fig.text(0.5, 0.75, _tr("Report di progetto"), ha="center", fontsize=18)
     fig.text(0.5, 0.68, short_title(i.get("feed_name", ""), i.get("f_ghz")), ha="center", fontsize=14)
     fig.text(0.5, 0.645, f"{i.get('f_ghz', 0):.3f} GHz · {_tr(i.get('material') or '')}", ha="center", fontsize=11)
@@ -419,7 +421,7 @@ def full_pdf(proj, S, geo, work: Path) -> bytes:
                                               proj["inputs"].get("material") or "", None)).read_bytes())
     except Exception:
         pass
-    # FeedLab LSC: no λ/4 plate and no WR mounting (coaxial input, its holes are in the feed drawing)
+    # FeedLab LSCX: no λ/4 plate and no WR mounting (coaxial input, its holes are in the feed drawing)
     parts += [openems_pdf(proj), data_pdf(proj)]
     return _merge(parts)
 

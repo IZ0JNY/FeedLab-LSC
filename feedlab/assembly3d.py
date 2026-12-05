@@ -16,7 +16,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .flanges import CSK, FLANGES, HEADS, MIL_HOLE, PAN, PITCH, SCREWS, _rot, hole_role
+from . import view3d
+from .flanges import CSK, FLANGES, HEADS, MIL_HOLE, PAN, PITCH, SCREWS, WASHER_OD, _rot, hole_role
 
 COL = {"feed": "#c9a227", "plate": "#e0c46c", "guide": "#9fb7d6", "socket": "#0d1117", "pin": "#c3c8ce"}     # pins: steel (silver)
 # colours by role: what fixes feed + plate to the external waveguide (orange threads, steel screws) and what
@@ -41,11 +42,12 @@ class Screw:
     role: str                 # "flange" | "plate"
     shift: str                # which part it moves with when the view is exploded: "feed" | "guide" | "plate"
     length: str = ""          # commercial length ("16 mm", '1/2"'), "" = not a commercial length
+    washer: float = 0.0       # flat washer(s) under the head, total thickness (mm); drawn as a ring (1.1.0)
 
     @property
     def designation_both(self) -> str:
         """Designation; UNC screws also with the length in mm: «M3×12», «4-40 UNC × 1/2" (12.7 mm)»."""
-        L = abs(self.z_tip - self.z_bear)
+        L = abs(self.z_tip - self.z_bear) + (self.washer or 0.0)            # whole screw (the washer is under the head)
         if not self.length:
             return self.designation
         return f"{self.designation} ({L:.1f} mm)" if '"' in self.length else self.designation   # metric: mm only
@@ -125,9 +127,10 @@ def stack(plv, gfeed) -> dict:
         gl = guide_screw_length(g_screw, G, T, room, "imperial" if "UNC" in g_screw else "metric")
         out["guide_screw"] = gl
         tip = zg + gl[0] - (gl[3] if len(gl) > 3 else 0.0) if gl else -0.3     # washer under the head
+        wt = gl[3] if gl and len(gl) > 3 else 0.0
         for h in pm.plate_holes:
             if hole_role(h) == "flange":
-                out["screws"].append(Screw(g_screw, h.x, h.y, zg, tip, "allen", "flange", "guide", gl[1] if gl else ""))
+                out["screws"].append(Screw(g_screw, h.x, h.y, zg, tip, "allen", "flange", "guide", gl[1] if gl else "", wt))
                 out["threads"].append(Thread(g_screw, h.x, h.y, -T, 0.0, "plate"))
     for h in fm.feed_holes:
         role = hole_role(h)
@@ -141,13 +144,14 @@ def stack(plv, gfeed) -> dict:
                 gl = feed_side_screw_length(g_screw, bear, T, G, sysu)
                 out["guide_screw"] = gl
                 tip = bear - gl[0] + gl[3] if gl else -T - min(G - 0.5, max(4.0, 1.5 * d))     # washer under the head
-                out["screws"].append(Screw(g_screw, h.x, h.y, bear, tip, "allen", role, "feed", gl[1] if gl else ""))
+                out["screws"].append(Screw(g_screw, h.x, h.y, bear, tip, "allen", role, "feed", gl[1] if gl else "",
+                                           gl[3] if gl and len(gl) > 3 else 0.0))
                 out["threads"].append(Thread(g_screw, h.x, h.y, zg, -T, "guide"))
             elif base_tap:
                 gl = base_tap_screw_length(g_screw, G, T, tb, sysu)
                 out["guide_screw"] = gl
                 out["screws"].append(Screw(g_screw, h.x, h.y, zg, zg + gl[0] - gl[3] if gl else tb - 0.3, "allen", role, "guide",
-                                           gl[1] if gl else ""))
+                                           gl[1] if gl else "", gl[3] if gl and len(gl) > 3 else 0.0))
                 out["threads"].append(Thread(g_screw, h.x, h.y, 0.0, tb, "feed"))
         elif role == "plate" and h.kind == "tap":
             ps = fm.plate_screw or pm.plate_screw
@@ -168,7 +172,15 @@ def stack(plv, gfeed) -> dict:
             # waveguide dowels sit 3 mm (at most) in the flange; plate–feed pins start a hair above the plate's
             # waveguide face, so that their end never lies in the plane of the flange face
             z0 = -T - min(3.0, G - 0.5) + 0.05 if h.kind == "dowel" else -T + 0.05
-            out["pins"].append((h.x, h.y, h.dia, z0, depth - 0.2))
+            # MIL round flanges: the pins stick out of the flange face only ~2.54 mm (Ivan, 2026-12-04)
+            prot = getattr(fm, "pin_protrusion", 0.0) or getattr(pm, "pin_protrusion", 0.0)
+            z1 = min(depth - 0.2, -T + prot) if (h.kind == "dowel" and prot) else depth - 0.2
+            out["pins"].append((h.x, h.y, h.dia, z0, z1))
+    # pins too short to reach the feed base (thick plate): they end in the plate, still drawn
+    prot = getattr(fm, "pin_protrusion", 0.0) or getattr(pm, "pin_protrusion", 0.0)
+    for h in pm.plate_holes:
+        if h.kind == "dowel" and prot and not any(abs(p[0] - h.x) < 1e-6 and abs(p[1] - h.y) < 1e-6 for p in out["pins"]):
+            out["pins"].append((h.x, h.y, h.dia, -T - min(3.0, G - 0.5) + 0.05, -T + prot))
     return out
 
 
@@ -394,6 +406,14 @@ def _screw_mesh(sh, hd, sk, s: Screw, cut, dz, lite: bool = False):
     r_maj, r_min, _, p = _thread_dims(s.name)
     up = s.z_tip > s.z_bear                                # shank goes up from the head
     # head a hair off its bearing face (no coincident faces with the counterbore floor or the flange)
+    wt = float(getattr(s, "washer", 0.0) or 0.0)
+    if wt > 0:                                             # flat washer: ring on the bearing face, head on top of it
+        w_od = WASHER_OD.get(s.name, 2.2 * 2 * r_maj)
+        zw0 = s.z_bear
+        zw1 = s.z_bear - wt if up else s.z_bear + wt
+        lo_w, hi_w = sorted((zw0, zw1))
+        _revolve(hd, s.x, s.y, lo_w + dz, hi_w + dz, lambda th, z: w_od / 2 + 0 * th, cut, 2, 40)
+        s = Screw(s.name, s.x, s.y, zw1, s.z_tip, s.head, s.role, s.shift)
     s = Screw(s.name, s.x, s.y, s.z_bear + (-GAP_HEAD if up else GAP_HEAD), s.z_tip, s.head, s.role, s.shift)
     z0, z1 = sorted((s.z_bear, s.z_tip))
     if lite:                                               # whole view: plain shank (light mesh, smooth rotation)
@@ -493,7 +513,11 @@ def _parts(plv, gfeed, cut, above, tol, fine=False):
     # only the base and the first millimetres of the horn, no wider than the base (a corrugated horn's big
     # flanges or chokes would otherwise hide the detail)
     w = max(plv.outer, float(gfeed.params.get("flange_diam") or 0.0), float(gfeed.params.get("base_square") or 0.0)) + 2.0
-    feed = cad.solid(gfeed) if fine else cad.solid(gfeed).intersect(cq.Workplane("XY").workplane(offset=-1.0).rect(w, w).extrude(tb + above + 1.0))
+    # cropped by a square for a square base, by a circle for a round one: a square crop made the round head of a
+    # corrugated horn look square in the cut-away and round in the whole view (Ivan, 2026-12-04, 76 GHz)
+    _crop = cq.Workplane("XY").workplane(offset=-1.0)
+    _crop = (_crop.rect(w, w) if gfeed.params.get("base_square") else _crop.circle(w / 2)).extrude(tb + above + 1.0)
+    feed = cad.solid(gfeed) if fine else cad.solid(gfeed).intersect(_crop)
     # plate_solid has the feed side at z = 0 and the WR side (λ/4 aperture, counterbores) at z = T: mirror it so
     # that the WR side faces the waveguide (z = −T) and the feed side touches the base (z = 0)
     pl = plate_mod.plate_solid(plv).mirror("XY")
@@ -535,7 +559,7 @@ def _parts(plv, gfeed, cut, above, tol, fine=False):
             body = body.cut(_wedge(cq, cut, R, -T - 60.0 - 2 * a_ref, tb + above + 140.0 + 2 * a_ref))
         # fine (whole view): the whole horn, curved faces in ~0.07 rad segments and the edges of every face, so
         # the parts read as machined metal and not as flat blocks (Ivan, 2026-12-03)
-        v, f = body.val().tessellate(tol, 0.07 if fine else 0.2)
+        v, f = body.val().tessellate(tol, view3d.FINE_ANGLE)
         out[key] = (np.array([(p.x, p.y, p.z) for p in v]), np.array(f, dtype=int))
         if fine:
             out[key + "_edges"] = _edge_lines(body.val())
@@ -614,14 +638,11 @@ def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guid
         parts = parts_mesh(plv, gfeed, cut)
     dz = {"feed": 0.0, "plate": -explode, "guide": -2.6 * explode}
     fig = go.Figure()
-    light = dict(ambient=0.65, diffuse=0.75, specular=0.35, roughness=0.6, facenormalsepsilon=0, vertexnormalsepsilon=0)
-    # whole view: a little more contrast and a metallic highlight (fine facets, so flat shading reads as smooth;
-    # plotly's smooth shading came out dark with the orthographic camera)
-    light_w = dict(ambient=0.66, diffuse=0.8, specular=0.5, roughness=0.4, fresnel=0.1,
-                   facenormalsepsilon=0, vertexnormalsepsilon=0)
+    # smooth metal surfaces, light from the upper left (view3d.surface; Ivan 2026-12-04: no stripes)
     eye = _eye(cut, ZOOM + 0.02 * explode)              # pulled apart: taller stack, camera further back
     if below:                                              # from the waveguide side: counterbores of the plate
         eye = dict(x=eye["x"] * 0.8, y=eye["y"] * 0.8, z=-1.3 * (ZOOM + 0.02 * explode))
+    _e3 = (eye["x"], eye["y"], eye["z"])                 # shading seen from this view (view3d.shade)
     # plotly's default light position: with the orthographic camera a light "at the viewer" left every face dark
     names = {"feed": "Feed" if whole else "Base del feed", "plate": "Piastrina λ/4", "guide": "Flangia della guida"}
     # see-through parts (Ivan, 2026-12-03): screws, heads and their counterbores show inside the metal
@@ -631,8 +652,8 @@ def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guid
             continue
         v, f = parts[key]
         col = feed_color if (key == "feed" and feed_color) else COL[key]
-        fig.add_trace(go.Mesh3d(x=v[:, 0], y=v[:, 1], z=v[:, 2] + dz[key], i=f[:, 0], j=f[:, 1], k=f[:, 2], color=col,
-                                opacity=part_op, flatshading=True, lighting=light_w if whole else light,
+        fig.add_trace(go.Mesh3d(x=v[:, 0], y=v[:, 1], z=v[:, 2] + dz[key], i=f[:, 0], j=f[:, 1], k=f[:, 2],
+                                opacity=part_op, **view3d.surface(v, f, col, _e3),
                                 name=names[key], showlegend=True, hoverinfo="name"))
         e = parts.get(key + "_edges")
         if whole and e is not None and len(e):
@@ -685,8 +706,8 @@ def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guid
         is_screw = acc is sh.get(role) or acc is hd.get(role)
         hov = dict(hovertemplate=f"{desig[role]}<extra></extra>") if is_screw and role in desig else \
             dict(hoverinfo="skip" if name is None else "name")
-        fig.add_trace(go.Mesh3d(x=v[:, 0], y=v[:, 1], z=v[:, 2], i=f[:, 0], j=f[:, 1], k=f[:, 2], color=col,
-                                flatshading=True, lighting=light_w if whole else light, name=name or "", showlegend=leg,
+        fig.add_trace(go.Mesh3d(x=v[:, 0], y=v[:, 1], z=v[:, 2], i=f[:, 0], j=f[:, 1], k=f[:, 2],
+                                **view3d.surface(v, f, col, _e3), name=name or "", showlegend=leg,
                                 legendgroup=name or "", **hov))
     # hole axes: dashed lines through the whole stack, one per hole position of the plate
     if s["pm"] is not None and not whole:
@@ -706,7 +727,6 @@ def assembly_fig(plv, gfeed, cut: tuple | None = None, screws: bool = True, guid
                                            legendgroup="axes", showlegend=first,
                                            line=dict(color=ROLE_COL[role]["axis"], width=3, dash="dash")))
                 first = False
-    from . import view3d
     W_FRAME, TOP = frame_w, 30              # frame width in a 1500 px window; legend strip above the scene
     if height is None:                      # frame height follows the shape of the part: no empty bands
         hr = view3d.shape_ratio(fig, (eye["x"], eye["y"], eye["z"]))
@@ -727,7 +747,6 @@ def assembly_pair(plv, gfeed, cut=None, transparent=False, fill: float = 0.92, *
     """Cut-away and, beside it, the whole feed mounted on the plate: same view direction and frame height, each
     fitted to its own frame (the whole horn can be much taller than the cut-away detail). fill 0.92: in this
     frame (half width, 80 px legend strip) the part comes out at about 90 % of the frame, whole."""
-    from . import view3d
     a = assembly_fig(plv, gfeed, cut=cut, transparent=transparent, **kw)
     b = assembly_fig(plv, gfeed, whole=True, **kw)
     eye = _pair_eye(a)

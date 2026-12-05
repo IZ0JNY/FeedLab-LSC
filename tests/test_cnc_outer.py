@@ -1,5 +1,6 @@
 """Optional CNC options for the outside of every feed of revolution: simplified outer profile and outer
 fillets. The inner (RF) surface never changes and the wall never gets thinner than 60% of its thickness."""
+import numpy as np
 import pytest
 
 from feedlab import geometry
@@ -50,9 +51,56 @@ def test_options_are_optional_by_default():
     assert "outer_profile" not in g.params and "outer_fillet_R" not in g.params
 
 
-def test_corrugated_never_changed():
+def test_corrugated_unchanged_with_feed_side_screws():
+    """Screws from the feed side: their heads sit above the base, around the input tube: the body stays as it is."""
     g0, g1 = _build("axial_corrugated"), _build("axial_corrugated", "hull", 2.0)
     assert [p.tolist() for p in g0.polygons] == [p.tolist() for p in g1.polygons]
+
+
+@pytest.mark.parametrize("f, wg", [(10.368, "WR-90"), (24.048, "WR-42"), (122.25, "WR-8")])
+def test_corrugated_body_options(f, wg):
+    """Axial Corrugated (Ivan, 2026-12-04): option 1 = solid body as wide as the base, option 2 = cone from the base
+    to the corrugated disc; the corrugated head and the bore never change; valid 3D solids."""
+    from feedlab import mounting
+    d = mounting.defaults("plate_screwed" if f < 30 else "round_guide_side", wg, f, "metric")
+    d.pop("holes")
+    out = {}
+    for mode in ("wall", "cone1", "hull"):
+        geometry.MOUNT.clear(); geometry.MOUNT.update({"wg": wg, "system": "metric", "pol": "V", **d})
+        geometry.OUTER_PROFILE.update(mode=mode)
+        try:
+            out[mode] = geometry.build("axial_corrugated", f, fD=0.65)
+        finally:
+            geometry.OUTER_PROFILE.update(mode="wall")
+            geometry.MOUNT.clear(); geometry.MOUNT.update({"wg": None})
+    w, c1, h = out["wall"], out["cone1"], out["hull"]
+    assert c1.polygons[1].tolist() == w.polygons[1].tolist() == h.polygons[1].tolist()
+    assert not geometry.same_part(c1, w)
+    assert c1.params.get("base_merged")
+    rb = c1.params["flange_diam"] / 2
+    assert max(r for r, z in c1.polygons[0]) == pytest.approx(rb)
+
+
+@pytest.mark.parametrize("kind", ["open_circular", "ve4ma", "chaparral"])
+def test_options_that_change_nothing_are_the_same_part(kind):
+    """Coffee-can, VE4MA, Chaparral: options 1 and 2 give the same part as the constant wall, so the app hides them
+    (Ivan, 2026-12-04: «3 options all 3 identical»)."""
+    g0, g1, g2 = _build(kind), _build(kind, "cone1"), _build(kind, "hull")
+    assert geometry.same_part(g0, g1) and geometry.same_part(g0, g2)
+
+
+def test_base_thickness_ignored_when_merged_into_the_cylinder():
+    """Option 1 down to the bottom: the base is the bottom of the cylinder, a typed thickness is not used."""
+    from feedlab import mounting
+    d = mounting.defaults("plate_screwed", "WR-42", 24.048, "metric"); d.pop("holes")
+    geometry.MOUNT.clear(); geometry.MOUNT.update({"wg": "WR-42", "system": "metric", "pol": "V", **d})
+    geometry.OUTER_PROFILE.update(mode="cone1"); geometry.BASE.update(shape="square", wg="WR-42", thickness=5.0)
+    try:
+        g = geometry.build("w2imu", 24.048, fD=0.65, wall=2.0)
+    finally:
+        geometry.OUTER_PROFILE.update(mode="wall"); geometry.BASE.update(shape="round", wg=None, thickness=None)
+        geometry.MOUNT.clear(); geometry.MOUNT.update({"wg": None})
+    assert g.params.get("base_merged") and g.params.get("base_t_ignored") == 5.0
 
 
 @pytest.mark.parametrize("kind", ["w2imu", "pickett_potter", "iz0jny", "ve4ma"])
@@ -105,3 +153,26 @@ def test_solid_cylinder_like_iz0jny_w2imu_24ghz():
     assert g2.mount.tap_depth == pytest.approx(3.0)
     s = cad.solid(g).val()
     assert s.isValid()
+
+
+@pytest.mark.parametrize("kind", ["open_circular", "ve4ma", "chaparral"])
+def test_tube_on_a_wider_base_gets_body_options(kind):
+    """Coffee-can, VE4MA, Chaparral: the outside is one tube on a wider base; option 1 = body as wide as the base,
+    option 2 = cone from the base rim to the choke / mouth rim (Ivan, 2026-12-04: «non vedo opzioni coffee can»)."""
+    gs = {}
+    try:
+        for m in ("wall", "cone1", "hull"):
+            geometry.OUTER_PROFILE.update(mode=m, fillet=0.0)
+            gs[m] = geometry.build(kind, 24.048, fD=0.7)
+    finally:
+        geometry.OUTER_PROFILE.update(mode="wall", fillet=0.0)
+    assert not geometry.same_part(gs["wall"], gs["cone1"])
+    assert not geometry.same_part(gs["wall"], gs["hull"])
+    assert not geometry.same_part(gs["cone1"], gs["hull"])
+    assert gs["cone1"].params.get("outer_body") == "base" and gs["cone1"].params.get("base_merged")
+    fl_r = gs["wall"].params["flange_diam"] / 2
+    assert max(r for r, _ in gs["cone1"].polygons[0]) == pytest.approx(fl_r)
+    # the inside is untouched
+    n = len(gs["wall"].profile)
+    for m in ("cone1", "hull"):
+        assert np.allclose(gs[m].polygons[0][:n], gs["wall"].polygons[0][:n])

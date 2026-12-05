@@ -44,8 +44,8 @@ def python_exe() -> str:
 # the program: entry script, window title, AppUserModelID (same as the installer's shortcuts: the taskbar
 # shows their icon), icon file and name used in messages
 APPS = {
-    "feedlab": dict(main="feedlab_main.py", title="FeedLab LSC — feed per parabole a 23, 13, 9 e 6 cm",
-                    app_id="IZ0JNY.FeedLabLSC", ico="feedlab.ico", name="FeedLab LSC", emoji="📡"),
+    "feedlab": dict(main="feedlab_main.py", title="FeedLab LSCX — feed per parabole a 23, 13, 9, 6 e 3 cm",
+                    app_id="IZ0JNY.FeedLabLSC", ico="feedlab.ico", name="FeedLab LSCX", emoji="📡"),
 }
 APP = APPS["feedlab"]
 APP_ID = APP["app_id"]

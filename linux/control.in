@@ -8,9 +8,9 @@ Maintainer: Ivan De Cesaris IZ0JNY <ivan@iz0jny.it>
 Depends: libc6 (>= 2.31), xdg-utils
 Recommends: gir1.2-webkit2-4.1, gir1.2-gtk-3.0, libgirepository-1.0-1, libcairo2, libcairo-gobject2
 Homepage: https://github.com/IZ0JNY/FeedLab-LSC
-Description: design and simulate dish feeds for 23/13/9/6 cm EME (1.2-6 GHz)
- FeedLab LSC designs and simulates feeds for prime-focus and offset dishes on
- the L, S and C bands (23, 13, 9 and 6 cm): W2IMU dual-mode, VE4MA and
+Description: design and simulate dish feeds for 23/13/9/6/3 cm EME (1.2-10.5 GHz)
+ FeedLab LSCX designs and simulates feeds for prime-focus and offset dishes on
+ the L, S, C and X bands (23, 13, 9, 6 and 3 cm): W2IMU dual-mode, VE4MA and
  Chaparral, with a coaxial N/SMA probe input; mode-matching S11, aperture
  efficiency, G/T, mechanical PDF drawings and STEP/STL models, optional
  openEMS full-wave analysis. It installs next to FeedLab (10-134 GHz).

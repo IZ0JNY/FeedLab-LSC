@@ -16,7 +16,8 @@ def test_out_of_feed_list_and_wizard():
     for fD in (0.35, 0.6, 1.0):
         for pol in ("linear", "circular"):
             c = wizard.recommend(wizard.dish_from_prime(1200, fD), 10.368, polarization=pol, quick_sim=False)
-            assert not {x.kind for x in c} & set(geometry.RETIRED_FEED_TYPES)
+            assert {x.kind for x in c} <= set(geometry.feed_types(10.368))
+            assert not {x.kind for x in c} & {"conical", "rect_horn", "diagonal_horn"}
 
 
 @pytest.mark.parametrize("fD", [0.45, 0.6, 0.8, 1.0])

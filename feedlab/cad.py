@@ -70,7 +70,7 @@ def solid(geo) -> "object":
                 z0 = t - h.cb_depth                  # body is never cut (if it covers a head, geometry warns)
                 body = body.cut(cq.Workplane("XY").workplane(offset=z0).center(h.x, h.y)
                                 .circle(h.cb_dia / 2).extrude(h.cb_depth))
-    if geo.params.get("backshort"):        # FeedLab LSC: the base is a closed plate (backshort), not a ring
+    if geo.params.get("backshort"):        # FeedLab LSCX: the base is a closed plate (backshort), not a ring
         t = float(geo.params.get("flange_thickness", 2.0))
         body = body.union(cq.Workplane("XY").circle(geo.r_input + 1e-3).extrude(t))
     body = coax_holes(geo, body)
@@ -78,7 +78,7 @@ def solid(geo) -> "object":
 
 
 def coax_holes(geo, body):
-    """FeedLab LSC: connector holes in the input guide wall, drilled radially (along the probe): the centre hole
+    """FeedLab LSCX: connector holes in the input guide wall, drilled radially (along the probe): the centre hole
     for the PTFE and the 4 fixing holes of the square flange: tap drill when the screws thread into the wall,
     clearance hole of the screw when they go through with a nut inside."""
     holes = getattr(geo, "coax_holes", None) or []
@@ -260,7 +260,8 @@ def _mesh(geo, tol, cut):
             R = 85.0
         body = body.cut(cq.Workplane("XY").workplane(offset=-1.0).center(R / 2, R / 2).rect(R, R).extrude(L + 2.0))
     shape = body.val()
-    verts, tris = shape.tessellate(tol, 0.2)
+    from .view3d import FINE_ANGLE           # round faces in ≈ 3° segments: smooth, no stripes (Ivan, 2026-12-04)
+    verts, tris = shape.tessellate(tol, FINE_ANGLE)
     v = np.array([(p.x, p.y, p.z) for p in verts])
     f = np.array(tris, dtype=int)
     return v, f

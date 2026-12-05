@@ -279,7 +279,7 @@ def sun_flux_at(f_ghz: float, s_88: float, s_154: float) -> float:
     return s_88 * (f_ghz / RSTN_GHZ[0]) ** a
 
 
-RSTN_LSC_GHZ = (1.415, 2.695, 4.995)   # RSTN frequencies inside or next to the FeedLab LSC range (1.2-6 GHz)
+RSTN_LSC_GHZ = (1.415, 2.695, 4.995, 8.8)   # RSTN frequencies inside or next to the FeedLab LSCX range (1.2-10.5 GHz)
 
 
 def sun_flux_interp(f_ghz: float, values: dict) -> float | None:

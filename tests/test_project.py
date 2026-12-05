@@ -48,7 +48,7 @@ def test_project_apply_restores_the_design(proj_state):
 
 @pytest.mark.parametrize("kind", ["conical", "skobelev", "iz0jny", "axial_corrugated"])
 def test_project_with_feed_not_in_lsc_is_refused_clearly(proj_state, kind):
-    """A project saved with a feed that FeedLab LSC does not offer: clear message, open design left untouched."""
+    """A project saved with a feed that FeedLab LSCX does not offer: clear message, open design left untouched."""
     from feedlab import i18n
     S, geo, p = proj_state
     old = json.loads(project.to_json(p))
@@ -57,12 +57,12 @@ def test_project_with_feed_not_in_lsc_is_refused_clearly(proj_state, kind):
     with pytest.raises(project.RetiredFeedError) as e:
         project.apply(T, project.load(json.dumps(old)))
     assert T == {"feed_kind": "ve4ma", "f_ghz": 1.296}
-    assert "non è nella lista dei feed di FeedLab LSC" in e.value.message("it")
+    assert "non è nella lista dei feed di FeedLab LSCX" in e.value.message("it")
     en = e.value.message("en")
-    assert "not in the FeedLab LSC feed list" in en and i18n.tr(geometry.RETIRED_FEED_TYPES[kind], "en") in en
+    assert "not in the FeedLab LSCX feed list" in en and i18n.tr(geometry.RETIRED_FEED_TYPES[kind], "en") in en
 
 
-@pytest.mark.parametrize("f", [10.368, 24.048, 0.432])
+@pytest.mark.parametrize("f", [24.048, 0.432, 11.0])
 def test_project_out_of_band_is_refused_clearly(proj_state, f):
     """A FeedLab (10-134 GHz) project, or any frequency outside 1.2-6 GHz, is refused before touching the session."""
     S, geo, p = proj_state
@@ -72,8 +72,8 @@ def test_project_out_of_band_is_refused_clearly(proj_state, f):
     with pytest.raises(project.OutOfBandError) as e:
         project.apply(T, project.load(json.dumps(old)))
     assert T == {"feed_kind": "ve4ma", "f_ghz": 1.296}
-    assert "fuori dalle bande di FeedLab LSC" in e.value.message("it")
-    assert "outside the FeedLab LSC bands" in e.value.message("en")
+    assert "fuori dalle bande di FeedLab LSCX" in e.value.message("it")
+    assert "outside the FeedLab LSCX bands" in e.value.message("en")
 
 
 def test_all_outputs_are_valid_pdfs(proj_state, tmp_path):

@@ -229,7 +229,7 @@ def antc_cst_script(f0_ghz: float, antc: dict) -> str:
 
 # ------------------------------------------------------------------------------------------------ CST
 def _coax_text(geo, lang: str) -> str:
-    """FeedLab LSC: the openEMS model of a feed with a coaxial input (probe + backshort, 50 ohm lumped port)."""
+    """FeedLab LSCX: the openEMS model of a feed with a coaxial input (probe + backshort, 50 ohm lumped port)."""
     lau = getattr(geo, "coax", None)
     if lau is None:
         return ""
@@ -337,7 +337,7 @@ def cst_macro(geo, band_pct: float = 10.0, cells_per_lambda: int = 100, n_ff: in
     """CST Studio Suite VBA macro (.bas): Home > Macros > Run Macro (or the VBA editor), in a new
     empty MW&RF&Optical project. Every step goes to the History List, so the model can be rebuilt/edited.
 
-    FeedLab LSC: a feed with a coaxial input gets its backshort, probe(s) and a 50 Ω discrete port per probe (two
+    FeedLab LSCX: a feed with a coaxial input gets its backshort, probe(s) and a 50 Ω discrete port per probe (two
     probes: S21 = isolation, and the two far fields combine to CP in CST). dish: openems_sim.dish_payload(...) adds
     the prime-focus paraboloid and the struts (Bill KB2SA: feed + dish in one model)."""
     _check(geo)

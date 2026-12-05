@@ -1,27 +1,27 @@
-﻿; FeedLab LSC installer (Inno Setup 6). Built by windows\build.ps1 from build\FeedLab.
+﻿; FeedLab LSCX installer (Inno Setup 6). Built by windows\build.ps1 from build\FeedLab.
 #ifndef MyAppVersion
   #define MyAppVersion "0.0.0"
 #endif
 
 [Setup]
-; FeedLab LSC: own AppId, folder, registry key and shortcuts, so it lives next to FeedLab
+; FeedLab LSCX: own AppId, folder, registry key and shortcuts, so it lives next to FeedLab
 AppId={{00404F43-465F-4BFB-8AF1-FDC0DAC38670}
-AppName=FeedLab LSC
+AppName=FeedLab LSCX
 AppVersion={#MyAppVersion}
-AppVerName=FeedLab LSC {#MyAppVersion}
+AppVerName=FeedLab LSCX {#MyAppVersion}
 AppPublisher=IZ0JNY
 AppPublisherURL=https://github.com/IZ0JNY/FeedLab-LSC
 AppSupportURL=https://github.com/IZ0JNY/FeedLab-LSC/issues
-DefaultDirName={localappdata}\Programs\FeedLab-LSC
-DefaultGroupName=FeedLab LSC
+DefaultDirName={localappdata}\Programs\FeedLab-LSCX
+DefaultGroupName=FeedLab LSCX
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 OutputDir=..\dist
-OutputBaseFilename=FeedLab-LSC-Setup-{#MyAppVersion}
+OutputBaseFilename=FeedLab-LSCX-Setup-{#MyAppVersion}
 SetupIconFile=feedlab.ico
 UninstallDisplayIcon={app}\feedlab.ico
-UninstallDisplayName=FeedLab LSC {#MyAppVersion}
+UninstallDisplayName=FeedLab LSCX {#MyAppVersion}
 Compression=lzma2/ultra64
 SolidCompression=yes
 LZMAUseSeparateProcess=yes
@@ -33,8 +33,8 @@ CloseApplications=yes
 DirExistsWarning=no
 VersionInfoVersion={#MyAppVersion}
 VersionInfoCompany=IZ0JNY
-VersionInfoDescription=FeedLab LSC setup - 23/13/9/6 cm feed design
-VersionInfoProductName=FeedLab LSC
+VersionInfoDescription=FeedLab LSCX setup - 23/13/9/6/3 cm feed design
+VersionInfoProductName=FeedLab LSCX
 VersionInfoProductVersion={#MyAppVersion}
 VersionInfoCopyright=(c) Ivan De Cesaris IZ0JNY - GPLv3
 LicenseFile=..\LICENSE
@@ -51,8 +51,8 @@ italian.AppComment=Progettazione di feed/illuminatori a microonde
 english.AppComment=Microwave feed/illuminator design
 italian.InBrowser=nel browser
 english.InBrowser=in the browser
-italian.AlreadyThere=FeedLab LSC è già presente nella cartella:%n%n%1%n%nI file del programma verranno sovrascritti con questa versione ({#MyAppVersion}). La cartella output, i progetti, le simulazioni e le impostazioni non vengono toccati.%n%nContinuare?
-english.AlreadyThere=FeedLab LSC is already in the folder:%n%n%1%n%nThe program files will be overwritten with this version ({#MyAppVersion}). The output folder, projects, simulations and settings are not touched.%n%nContinue?
+italian.AlreadyThere=FeedLab LSCX è già presente nella cartella:%n%n%1%n%nI file del programma verranno sovrascritti con questa versione ({#MyAppVersion}). La cartella output, i progetti, le simulazioni e le impostazioni non vengono toccati.%n%nContinuare?
+english.AlreadyThere=FeedLab LSCX is already in the folder:%n%n%1%n%nThe program files will be overwritten with this version ({#MyAppVersion}). The output folder, projects, simulations and settings are not touched.%n%nContinue?
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
@@ -66,8 +66,13 @@ Type: filesandordirs; Name: "{app}\app"
 ; clean upgrade: no packages left over from the previous version
 Type: filesandordirs; Name: "{app}\python"
 ; Start-menu entry "in the browser" of a previous install in the other language (recreated below)
+Type: files; Name: "{autoprograms}\FeedLab LSCX (nel browser).lnk"
+Type: files; Name: "{autoprograms}\FeedLab LSCX (in the browser).lnk"
+; shortcuts of the versions named «FeedLab LSC» (up to 0.3.1): the program is now FeedLab LSCX (5/12/2026)
+Type: files; Name: "{autoprograms}\FeedLab LSC.lnk"
 Type: files; Name: "{autoprograms}\FeedLab LSC (nel browser).lnk"
 Type: files; Name: "{autoprograms}\FeedLab LSC (in the browser).lnk"
+Type: files; Name: "{autodesktop}\FeedLab LSC.lnk"
 ; launcher of versions up to 0.4.10 (modified copy of pythonw.exe): no longer used
 Type: files; Name: "{app}\python\FeedLab.exe"
 
@@ -75,12 +80,12 @@ Type: files; Name: "{app}\python\FeedLab.exe"
 Source: "..\build\FeedLab\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\FeedLab LSC"; Filename: "{app}\python\pythonw.exe"; Parameters: "-m feedlab.desktop"; WorkingDir: "{app}\app"; IconFilename: "{app}\feedlab.ico"; AppUserModelID: "IZ0JNY.FeedLabLSC"; Comment: "{cm:AppComment}"
-Name: "{autoprograms}\FeedLab LSC ({cm:InBrowser})"; Filename: "{app}\python\pythonw.exe"; Parameters: "-m feedlab.desktop --browser"; WorkingDir: "{app}\app"; IconFilename: "{app}\feedlab.ico"; AppUserModelID: "IZ0JNY.FeedLabLSC"
-Name: "{autodesktop}\FeedLab LSC"; Filename: "{app}\python\pythonw.exe"; Parameters: "-m feedlab.desktop"; WorkingDir: "{app}\app"; IconFilename: "{app}\feedlab.ico"; AppUserModelID: "IZ0JNY.FeedLabLSC"; Tasks: desktopicon
+Name: "{autoprograms}\FeedLab LSCX"; Filename: "{app}\python\pythonw.exe"; Parameters: "-m feedlab.desktop"; WorkingDir: "{app}\app"; IconFilename: "{app}\feedlab.ico"; AppUserModelID: "IZ0JNY.FeedLabLSC"; Comment: "{cm:AppComment}"
+Name: "{autoprograms}\FeedLab LSCX ({cm:InBrowser})"; Filename: "{app}\python\pythonw.exe"; Parameters: "-m feedlab.desktop --browser"; WorkingDir: "{app}\app"; IconFilename: "{app}\feedlab.ico"; AppUserModelID: "IZ0JNY.FeedLabLSC"
+Name: "{autodesktop}\FeedLab LSCX"; Filename: "{app}\python\pythonw.exe"; Parameters: "-m feedlab.desktop"; WorkingDir: "{app}\app"; IconFilename: "{app}\feedlab.ico"; AppUserModelID: "IZ0JNY.FeedLabLSC"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\python\pythonw.exe"; Parameters: "-m feedlab.desktop"; WorkingDir: "{app}\app"; Description: "{cm:LaunchProgram,FeedLab LSC}"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\python\pythonw.exe"; Parameters: "-m feedlab.desktop"; WorkingDir: "{app}\app"; Description: "{cm:LaunchProgram,FeedLab LSCX}"; Flags: postinstall nowait skipifsilent
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\python"

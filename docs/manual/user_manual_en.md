@@ -72,7 +72,7 @@ The program grew from a simple idea: numerical simulation of feeds should not be
 | What's new | Where | Section |
 |---|---|---|
 | **FeedLab 1.0.0**: first stable version, no longer labelled BETA TEST (follows 0.4.35) | sidebar · ℹ️ Credits | §4.4 |
-| **💙 Support FeedLab LSC**: highlighted box with six little feeds coloured in the metal of each level (Aluminium €5, Brass €10, Copper €20, Silver €50, Gold €100, Platinum any amount): choose the level and press **Donate with PayPal**. The same levels are also at the bottom of the download page | ℹ️ Credits | §19 |
+| **💙 Support FeedLab LSCX**: highlighted box with six little feeds coloured in the metal of each level (Aluminium €5, Brass €10, Copper €20, Silver €50, Gold €100, Platinum any amount): choose the level and press **Donate with PayPal**. The same levels are also at the bottom of the download page | ℹ️ Credits | §19 |
 
 ## 2. Feed theory in brief
 
@@ -1135,9 +1135,9 @@ The tab shows author and version, the **licence** (GNU GPL v3 or later: you may 
 
 Whoever tests FeedLab, reports bugs and shares measurements is credited here and in the `CONTRIBUTORS.md` file of the repository.
 
-### 19.1 💙 Support FeedLab LSC
+### 19.1 💙 Support FeedLab LSCX
 
-At the top of Credits there is the light-blue **💙 Support FeedLab LSC** box: «FeedLab LSC is the result of hundreds of hours of design and development. If you use it and find it useful, please consider a small donation towards its continued development. FeedLab LSC will be grateful!» Below the button there are six little feeds, each coloured in the metal of its level: **Aluminium €5**, **Brass €10**, **Copper €20**, **Silver €50**, **Gold €100** and **Platinum**, which is any amount (selected when the window opens). Press the button under a feed to choose that level: the chosen feed has a blue frame. The large **💳 Donate with PayPal** button shows the chosen level and opens the PayPal donation page in the browser with that amount (with Platinum you type the amount yourself). The same levels are at the bottom of the download page on GitHub.
+At the top of Credits there is the light-blue **💙 Support FeedLab LSCX** box: «FeedLab LSCX is the result of hundreds of hours of design and development. If you use it and find it useful, please consider a small donation towards its continued development. FeedLab LSCX will be grateful!» Below the button there are six little feeds, each coloured in the metal of its level: **Aluminium €5**, **Brass €10**, **Copper €20**, **Silver €50**, **Gold €100** and **Platinum**, which is any amount (selected when the window opens). Press the button under a feed to choose that level: the chosen feed has a blue frame. The large **💳 Donate with PayPal** button shows the chosen level and opens the PayPal donation page in the browser with that amount (with Platinum you type the amount yourself). The same levels are at the bottom of the download page on GitHub.
 
 ## 20. Complete example: 24 GHz EME feed for a 2.4 m offset dish
 

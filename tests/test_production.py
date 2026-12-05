@@ -42,10 +42,11 @@ def test_good_assemblies_are_ready(kind, f, wg, scheme):
 
 def test_no_exact_length_takes_a_washer():
     """WR-42 waveguide screwed into a 3.6 mm plate, 4.6 mm flange: no 4-40 length fits exactly; 5/16" with a #4
-    washer does (a warning, not «not ready»); a 1 mm plate has no solution at all."""
+    washer does: since the second 1.1.0 build one washer is a normal assembly note among the checks, not a warning
+    (Ivan 2026-12-05, tutorial without warnings); a 1 mm plate has no solution at all."""
     items = {i.key: i for i in P.check(*_build("w2imu", 24.048, "WR-42", "plate_screwed", "imperial"))}
-    assert items["length"].status == "warn"
-    assert any("rondella" in p[1] and '5/16"' in p[1] for p in items["length"].problems)
+    assert not any("rondella" in p[1] for p in items["length"].problems)
+    assert any("rondella" in c and '5/16"' in c for c in items["length"].checked)
     from feedlab import flanges
     assert flanges.guide_screw_length("4-40 UNC", 4.6, 1.0, 0.0, "imperial") is None      # not even with a washer
 

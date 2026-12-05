@@ -1,4 +1,4 @@
-"""FeedLab LSC: cost estimate of the sheet + tube feeds (costing.py) and the online workshops (cnc_services.py)."""
+"""FeedLab LSCX: cost estimate of the sheet + tube feeds (costing.py) and the online workshops (cnc_services.py)."""
 import pytest
 
 from feedlab import cnc_services, costing as C, geometry

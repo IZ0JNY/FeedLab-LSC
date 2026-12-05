@@ -1,6 +1,6 @@
 # KB2SA feed + 1.9 m dish at 1296 MHz
 
-Feed and dish in one full-wave model, as suggested by Bill KB2SA. Made with FeedLab LSC 0.2.0.
+Feed and dish in one full-wave model, as suggested by Bill KB2SA. Made with FeedLab LSCX 0.2.0.
 
 **Model:** KB2SA one-choke feed for 1296 MHz, two N probes at 90° (50 Ω ports), prime-focus dish Ø 1900 mm, f/D 0.35, focus 65 mm inside the feed aperture, four Ø 20 mm metal struts. Dish and feed are perfect conductors.
 

@@ -68,7 +68,23 @@ PITCH = {"M2": 0.4, "M2.5": 0.45, "M3": 0.5, "M4": 0.7, "2-56 UNC": 25.4 / 56, "
 PLATE_SCREWS_10GHZ = ["M3", "M4"]              # 10 GHz band
 PLATE_SCREWS_HIGH = ["M2.5", "M2"]             # 24 GHz and up (first = default); M3 is too big on WR-42
 TEN_GHZ_MAX = 15.0                             # below this the 10 GHz choices apply
-CBORE_MAX_FRACTION = 0.4                        # plate → feed counterbore deeper than this share of the plate: warn
+CBORE_MAX_FRACTION = 0.70                       # plate → feed counterbore reaching this share of the plate: warn
+                                                # (40 % in the first 1.1.0 build; Ivan 2026-12-05: «lamatura 70%», his own
+                                                # 24 GHz plate, M2.5 Ø5.5 × 2.5 in 3.59 mm = 69.6 %, works)
+CBORE_MIN_LEFT_24 = 1.0                         # at 24 GHz: warn when less than this is left under the head (Ivan,
+                                                # 2026-12-05: «sotto 1 mm per i 24 GHz, sono feed molto leggeri»)
+
+
+def is_24ghz(f_ghz: float | None) -> bool:
+    return f_ghz is not None and 18.0 <= f_ghz < 30.0
+
+
+def cbore_too_deep(depth: float, plate_t: float, f_ghz: float | None) -> bool:
+    """Plate → feed counterbore worth a yellow warning: at 24 GHz less than 1 mm left under the head, elsewhere
+    a counterbore reaching 70 % of the plate."""
+    if is_24ghz(f_ghz):
+        return plate_t - depth < CBORE_MIN_LEFT_24 - 1e-9
+    return depth >= CBORE_MAX_FRACTION * plate_t - 1e-9
 SCREW_FACTOR = 2.0                             # screw length = 2 × plate thickness, commercial (IZ0JNY)
 # imperial equivalents (nearest UNC size): M2→#2-56 (Ø2.18), M2.5→#3-48 (Ø2.51, less common than 4-40),
 # M3→#4-40 (Ø2.84), M4→#8-32 (Ø4.17)
@@ -164,6 +180,9 @@ def guide_screw_length(screw: str, flange_t: float, plate_t: float, room_after: 
     return L, lab, round(min(L - w - flange_t, plate_t), 1), w
 
 
+# flat washers: outer diameter, ISO 7089 (metric) and SAE narrow (#2 … #8), mm (drawn in the 3D detail, 1.1.0)
+WASHER_OD = {"M2": 5.0, "M2.5": 6.0, "M3": 7.0, "M4": 9.0, "2-56 UNC": 6.4, "3-48 UNC": 7.1, "4-40 UNC": 7.9,
+             "6-32 UNC": 9.5, "8-32 UNC": 11.1}
 # flat washers: ISO 7089 (metric) and SAE narrow (#2 … #8) thickness, mm
 WASHER_T = {"M2": 0.3, "M2.5": 0.5, "M3": 0.5, "M4": 0.8, "2-56 UNC": 0.5, "3-48 UNC": 0.81, "4-40 UNC": 0.81,
             "6-32 UNC": 0.81, "8-32 UNC": 0.81}
@@ -195,6 +214,10 @@ def pan_cbore(screw: str) -> tuple[float, float]:
 METRIC_FOR = {"4-40 UNC": "M3", "6-32 UNC": "M3", "8-32 UNC": "M4"}
 METRIC_MIN_CLEAR = 0.05       # a metric screw must be at least this much thinner than the flange hole, else M2.5   # passes the standard's clearance holes (M3 on UG-595 as IZ0JNY)
 DOWEL_HOLE_ROUND = 1.65          # MIL round flanges, for Ø1.549/1.562 pins
+# the two pins of a MIL round flange stick out of its face by about 0.100" (2.54 mm; pins 1.56 × 7.92 mm pressed into
+# the flange): they cross the λ/4 plate and enter the feed base only by what is left (Ivan, 2026-12-04: «the
+# alignment pins are MUCH shorter» than the ones drawn through plate and base)
+DOWEL_PROTRUSION_ROUND = 2.54
 DOWEL_PIN_SQUARE = 2.0           # alignment pins added by FeedLab on square flanges (Ø2 m6, holes Ø2 H7)
 
 
@@ -235,6 +258,7 @@ class Mount:
     plate_holes: list = field(default_factory=list)
     feed_holes: list = field(default_factory=list)
     engagement: float = 0.0      # thread length in the feed flange
+    pin_protrusion: float = 0.0  # MIL round flanges: how far the alignment pins stick out of the flange face
     warnings: list = field(default_factory=list)
     plate_screw: str = ""        # screws holding the plate on the feed (heads in counterbores, WR side)
     screw_len: float = 0.0       # their length (mm), 0 = not set (plate thickness unknown)
@@ -447,7 +471,7 @@ def mount(wg: str, system: str = "metric", polarization: str = "V", feed_input_d
           cbore: bool = False, cb_depth: float | None = None, cb_dia: float | None = None,
           pins: bool = True, plate_head: str = "allen", plate_tap: bool = False,
           plate_hole_dia: float | None = None, plate_cb_dia: float | None = None,
-          plate_cb_depth: float | None = None) -> Mount:
+          plate_cb_depth: float | None = None, guide_screw: str | None = None) -> Mount:
     """Holes of the plate and of the feed base for waveguide `wg`.
 
     The 4 holes of the standard flange are reproduced, at the same positions, in the plate and in the feed base:
@@ -467,7 +491,10 @@ def mount(wg: str, system: str = "metric", polarization: str = "V", feed_input_d
                   (allen, flat when the plate is too thin for the counterbore).
       plate_tap: the flange holes are threaded in the plate (the waveguide screws into the plate).
       plate_hole_dia: diameter of the flange holes in the plate when they are through (default: as the base, or the
-                      flange hole); plate_cb_dia / plate_cb_depth: counterbore of the plate→feed screws."""
+                      flange hole); plate_cb_dia / plate_cb_depth: counterbore of the plate→feed screws.
+      guide_screw: waveguide screw chosen by the user (metric or UNC, whatever the system; Ivan 2026-12-04), None =
+                   the flange's own screw (screw_for). Yellow warnings when it does not pass the flange holes or
+                   is smaller than the standard one."""
     if wg not in FLANGES:
         raise ValueError(f"nessuna flangia standard in tabella per {wg}")
     if base_holes not in BASE_HOLE_MODES:
@@ -477,8 +504,22 @@ def mount(wg: str, system: str = "metric", polarization: str = "V", feed_input_d
         base_holes = "flange"
     if plate_tap and base_holes != "tap":             # waveguide screwed into the plate: no screw from the feed side
         cbore = False
-    screw = screw_for(wg, system)                     # the waveguide flange screw
+    std_screw = screw_for(wg, system)                 # the waveguide flange screw
+    screw = guide_screw if guide_screw in SCREWS else std_screw
     m = Mount(fl, screw, polarization)
+    if screw != std_screw:
+        from . import i18n
+        hole = fl.hole or MIL_HOLE
+        if SCREWS[screw][0] >= hole - 1e-9:
+            m.warnings.append(i18n.tr("vite {s} (Ø{d:g} mm) più grossa dei fori Ø{h:g} mm della flangia {wg}: non passa, "
+                                      "usa una vite più piccola o allarga i fori della flangia")
+                              .format(s=screw, d=SCREWS[screw][0], h=hole, wg=wg))
+        elif not _passes(screw, wg):
+            m.warnings.append(i18n.tr("vite {s} quasi uguale ai fori Ø{h:g} mm della flangia {wg}: gioco minimo, può "
+                                      "non entrare").format(s=screw, h=hole, wg=wg))
+        elif SCREWS[screw][0] < SCREWS[std_screw][0] - 1e-9:
+            m.warnings.append(i18n.tr("vite {s} più piccola della vite standard {std} della flangia {wg}: più gioco nei "
+                                      "fori della flangia, serraggio più debole").format(s=screw, std=std_screw, wg=wg))
     m.stack = True                                    # the flange screws always go through the plate
     m.base_holes = base_holes
     if fl.note:
@@ -540,17 +581,21 @@ def mount(wg: str, system: str = "metric", polarization: str = "V", feed_input_d
                                      f"FLANGIA GUIDA: Ø{d_hole:g} passante, lamatura Ø{cb_d:g} prof. {cb_k:g} lato tromba"
                                      if cbore else f"FLANGIA GUIDA: Ø{d_hole:g} passante", cb_dia=cb_d, cb_depth=cb_k))
     if pins and dowel_xy:
+        into = DOWEL_PROTRUSION_ROUND - float(plate_t or 0.0)      # pin length left past the plate
+        d_feed = round(into + 0.5, 1) if into > 0.2 else 0.0       # blind hole with 0.5 mm of room at the bottom
+        m.pin_protrusion = DOWEL_PROTRUSION_ROUND
         for x, y in dowel_xy:
             x, y = _rot(x, y, polarization)
             m.plate_holes.append(Hole(x, y, DOWEL_HOLE_ROUND, "dowel", f"PIN ALLINEAMENTO: Ø{DOWEL_HOLE_ROUND:g} passante (pin Ø1.56)"))
-            m.feed_holes.append(Hole(x, y, DOWEL_HOLE_ROUND, "dowel", f"PIN ALLINEAMENTO: Ø{DOWEL_HOLE_ROUND:g} prof. 3 (pin Ø1.56)",
-                                     depth=3.0))
+            if d_feed:
+                m.feed_holes.append(Hole(x, y, DOWEL_HOLE_ROUND, "dowel",
+                                         f"PIN ALLINEAMENTO: Ø{DOWEL_HOLE_ROUND:g} prof. {d_feed:g} (pin Ø1.56)", depth=d_feed))
     if plate_screw and fl.shape == "square":
         choices = plate_screw_options(f_ghz)
         metric = plate_screw if plate_screw in choices else (
             next((k for k, v in UNC_FOR_METRIC.items() if v == plate_screw), choices[0]))
         _plate_screws(m, system, feed_input_diam, wg, screw=plate_screw_name(metric, system), plate_t=plate_t,
-                      head=plate_head, cb_dia=plate_cb_dia, cb_depth=plate_cb_depth)
+                      head=plate_head, cb_dia=plate_cb_dia, cb_depth=plate_cb_depth, f_ghz=f_ghz)
     if system == "imperial":
         _to_inch_drills(m, wg)
     # interference with the feed's circular input guide
@@ -566,7 +611,7 @@ def mount(wg: str, system: str = "metric", polarization: str = "V", feed_input_d
 
 def _plate_screws(m: Mount, system: str, feed_input_diam: float, wg: str, n_ang: int = 36,
                   screw: str | None = None, plate_t: float | None = None, head: str = "allen",
-                  cb_dia: float | None = None, cb_depth: float | None = None) -> None:
+                  cb_dia: float | None = None, cb_depth: float | None = None, f_ghz: float | None = None) -> None:
     """Four Phillips flat-head (countersunk) screws holding the plate on the feed (θ + k·90°), heads flush in
     countersinks on the WR side: the plate keeps its thickness. Smallest radius whose countersinks keep ≥ 0.6 mm
     from every other hole, from the circular guide and from the WR aperture, and ≥ 1 mm from the outline of the
@@ -582,7 +627,10 @@ def _plate_screws(m: Mount, system: str, feed_input_diam: float, wg: str, n_ang:
         cbk = float(cb_depth) if cb_depth else CBORE[screw][1]
         head = "allen"
         switched = None                                   # index of the «piastrina sottile» warning, if any
-        if plate_t and cbk > plate_t - 0.8:
+        # at 24 GHz the same 1 mm left under the head as the counterbore warning (Ivan 2026-12-05), so that the
+        # automatic choice never ends up with a «counterbore too deep» warning (axial corrugated, 3.40 mm plate)
+        min_left = CBORE_MIN_LEFT_24 if is_24ghz(f_ghz) else 0.8
+        if plate_t and cbk > plate_t - min_left + 1e-9:
             head, old = "pan", screw
             screw = "2-56 UNC" if "UNC" in screw else "M2"
             d_major, tap, clear = SCREWS[screw]
@@ -591,8 +639,8 @@ def _plate_screws(m: Mount, system: str, feed_input_diam: float, wg: str, n_ang:
             from . import i18n
             m.warnings.append(i18n.tr("piastrina sottile ({t:.2f} mm): viti piastrina → feed {s} a testa cilindrica Phillips "
                                       "(testa Ø{d:g} × {k:g} mm) invece di {o} a brugola, la cui lamatura avrebbe lasciato "
-                                      "meno di 0.8 mm sotto la testa")
-                              .format(t=plate_t, s=screw, d=PAN[screw][0], k=PAN[screw][1], o=old))
+                                      "meno di {m:g} mm sotto la testa")
+                              .format(t=plate_t, s=screw, d=PAN[screw][0], k=PAN[screw][1], o=old, m=min_left))
             switched = len(m.warnings) - 1
     else:
         switched = None
@@ -635,7 +683,7 @@ def _plate_screws(m: Mount, system: str, feed_input_diam: float, wg: str, n_ang:
                   ("lamatura {s} profonda {k:.2f} mm in una piastrina di {t:.2f} mm: usa viti più piccole o aumenta "
                    "lo spessore della piastrina")
             m.warnings.append(i18n.tr(tpl).format(s=screw, k=cs_k, t=plate_t))
-        elif head != "flat" and cs_k > CBORE_MAX_FRACTION * plate_t:
+        elif head != "flat" and cbore_too_deep(cs_k, plate_t, f_ghz):
             # the counterbore eats a large part of the plate (e.g. M4 Ø8 × 4.4 in 9.3 mm, Ivan 2026-12-03)
             from . import i18n
             csk_k = round((dk + 0.2 - clear) / 2 / math.tan(math.radians(ang / 2)), 1)

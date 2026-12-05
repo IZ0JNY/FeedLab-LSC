@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""FeedLab LSC: results of the feed + dish openEMS model (DeepConfig.dish).
+"""FeedLab LSCX: results of the feed + dish openEMS model (DeepConfig.dish).
 
 Bill KB2SA (December 2026): the dish and the feed interact (the feed sits in the field the dish reflects back, the
 struts and the dish edge scatter), and that changes gain, S12, axial ratio and pattern; the usual analysis, feed

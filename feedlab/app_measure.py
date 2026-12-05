@@ -22,7 +22,7 @@ VERDICT_ICON = {"buono": "🟢", "discreto": "🟡", "scarso": "🔴"}
 # number widgets of the noise section: key -> default (also restored from a project file)
 NOISE_KEYS = {"el": 40.0, "nf": None, "line": 0.1, "tg": 290.0, "zen": None, "rms": 0.1, "y_cold": None,
               "y_sun": None, "flux_mode": "f", "flux": None, "s88": None, "s154": None,
-              "s1415": None, "s2695": None, "s4995": None}
+              "s1415": None, "s2695": None, "s4995": None, "s8800": None}
 
 
 def _T(tpl: str, **kw) -> str:
@@ -330,20 +330,20 @@ def _noise_section(S, geo, dish, f0, sim_pattern):
                               help="vuoto se non misurato")
     mode = st.radio("Flusso solare", ["f", "rstn"], horizontal=True, key="meas_flux_mode",
                     format_func=lambda v: {"f": "Alla mia frequenza (SFU)",
-                                           "rstn": "Interpolato da RSTN 1415, 2695 e 4995 MHz"}[v])
+                                           "rstn": "Interpolato da RSTN 1415, 2695, 4995 e 8800 MHz"}[v])
     c = st.columns(2, vertical_alignment="bottom")
     if mode == "f":
         flux = c[0].number_input(_T("Flusso solare a {f:g} GHz (SFU)", f=f0), 1.0, 100000.0, step=1.0, format="%.0f",
                                  key="meas_flux")
     else:
-        c = st.columns(3, vertical_alignment="bottom")
+        c = st.columns(len(measure.RSTN_LSC_GHZ), vertical_alignment="bottom")
         vals = {fg: c[i].number_input(_T("Flusso a {m} MHz (SFU)", m=f"{fg * 1000:.0f}"), 1.0, 100000.0, step=1.0,
                                       format="%.0f", key=f"meas_s{fg * 1000:.0f}")
                 for i, fg in enumerate(measure.RSTN_LSC_GHZ)}
         flux = measure.sun_flux_interp(f0, vals) if sum(1 for v in vals.values() if v) >= 2 else None
         if flux:
             st.caption(_T("Flusso stimato a {f:g} GHz: {s:.0f} SFU", f=f0, s=flux) + (
-                " (" + i18n.tr("estrapolato oltre 4995 MHz: incertezza maggiore") + ")" if f0 > 4.995 else ""))
+                " (" + i18n.tr("estrapolato oltre 8800 MHz: incertezza maggiore") + ")" if f0 > 8.8 else ""))
     m["noise"] = {k: S.get(f"meas_{k}") for k in NOISE_KEYS}
     pat, src = sim_pattern()
     if pat is None:

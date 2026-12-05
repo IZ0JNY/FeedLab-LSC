@@ -1,17 +1,18 @@
-# FeedLab LSC — Guida rapida
+# FeedLab LSCX — Guida rapida
 
-**Progettazione di feed per parabole a 23, 13, 9 e 6 cm (1,2–9,5 GHz)**
+**Progettazione di feed per parabole a 23, 13, 9, 6 e 3 cm (1,2–10,5 GHz)**
 Versione {VERSION} · Software progettato da Ivan De Cesaris, IZ0JNY
 
-## 1. Cos'è FeedLab LSC
+## 1. Cos'è FeedLab LSCX
 
-FeedLab LSC progetta il **feed (illuminatore) della tua parabola** per le bande EME e microonde basse: **23 cm (1296 MHz), 13 cm (2320 e 2304 MHz), 9 cm (3400 MHz) e 6 cm (5760 MHz)**, oppure una **frequenza libera da 1200 a 9500 MHz**. Dalla parabola che hai in giardino arriva al feed finito: quote, disegno PDF, modello STEP e STL, fori del connettore, prezzo indicativo e officine online, e infine la verifica full-wave di **feed e parabola insieme** con openEMS (gratuito) o CST, con il **G/T in funzione dell'elevazione**.
+FeedLab LSCX progetta il **feed (illuminatore) della tua parabola** per le bande EME e microonde basse: **23 cm (1296 MHz), 13 cm (2320 e 2304 MHz), 9 cm (3400 MHz) e 6 cm (5760 MHz)**, oppure una **frequenza libera da 1200 a 10500 MHz**, e **3 cm (10368 MHz)**, dove il programma lavora come FeedLab. Fino alla 0.3.1 si chiamava FeedLab LSC. Dalla parabola che hai in giardino arriva al feed finito: quote, disegno PDF, modello STEP e STL, fori del connettore, prezzo indicativo e officine online, e infine la verifica full-wave di **feed e parabola insieme** con openEMS (gratuito) o CST, con il **G/T in funzione dell'elevazione**.
 
 In breve:
 
 - **Parabola solo custom**: primo fuoco oppure offset, **piena o a rete** (rete quadrata, esagonale, stirata o lamiera forata), con misure in **cm**. Se non conosci un valore FeedLab usa un valore medio tipico.
 - **Feed per 23–6 cm**: W2IMU dual-mode, VE4MA / Super-VE4MA, Chaparral e **KB2SA** (un choke profondo). FeedLab li ordina per efficienza sulla tua parabola.
-- **Uscita sempre coassiale, connettore N o SMA**: FeedLab calcola dove mettere la sonda e prepara i fori del connettore sul tubo, nel 3D, nello STEP/STL e nel disegno.
+- **3 cm = FeedLab**: a 10 GHz compaiono i feed di FeedLab (Pickett-Potter, Skobelev, Axial Corrugated, Dual-Flare…) e l'uscita si sceglie tra **WR-90 o WR-75** (niente SMA: il programma è FeedLab 1.1.0); ci sono piastrina λ/4, montaggio, file CNC, stima CNC e officine CNC.
+- **Uscita coassiale a 23–6 cm, connettore N o SMA**: FeedLab calcola dove mettere la sonda e prepara i fori del connettore sul tubo, nel 3D, nello STEP/STL e nel disegno.
 - **Feed e parabola nello stesso modello** (metodo di Bill KB2SA) con **temperatura d'antenna e G/T da 0° a 90° di elevazione** col codice ANTC (Macaš, Galuščák).
 - **Quanto costa farlo**: stima del prezzo (Asia, Europa, USA, fai da te) e pacchetto STEP + DXF + distinta da caricare sul sito di un'officina.
 
@@ -25,11 +26,11 @@ Scarica l'ultima versione dalla pagina **Releases** del repository GitHub **IZ0J
 
 | Sistema | File | Come si avvia |
 |---|---|---|
-| Windows | `FeedLab-LSC-Setup-{VERSION}.exe` | installer, senza diritti di amministratore; voce **FeedLab LSC** nel menu Start |
-| Windows | `FeedLab-LSC-{VERSION}-portable.zip` | estrai la cartella e doppio clic su `FeedLab.bat` |
-| Linux | `FeedLab-LSC-{VERSION}-x86_64.AppImage` | `chmod +x` sul file, poi doppio clic |
+| Windows | `FeedLab-LSCX-Setup-{VERSION}.exe` | installer, senza diritti di amministratore; voce **FeedLab LSCX** nel menu Start |
+| Windows | `FeedLab-LSCX-{VERSION}-portable.zip` | estrai la cartella e doppio clic su `FeedLab.bat` |
+| Linux | `FeedLab-LSCX-{VERSION}-x86_64.AppImage` | `chmod +x` sul file, poi doppio clic |
 
-Se Windows mostra «Windows ha protetto il PC», premi **Ulteriori informazioni → Esegui comunque**. A ogni avvio FeedLab LSC controlla se esiste una versione nuova; il pulsante **🔄 Controlla aggiornamenti** lo fa quando vuoi.
+Se Windows mostra «Windows ha protetto il PC», premi **Ulteriori informazioni → Esegui comunque**. A ogni avvio FeedLab LSCX controlla se esiste una versione nuova; il pulsante **🔄 Controlla aggiornamenti** lo fa quando vuoi.
 
 openEMS non serve per iniziare: si installa dopo, dalla scheda **🖥️ Full-wave openEMS**, solo se vuoi la verifica full-wave.
 
@@ -79,7 +80,7 @@ Il **3D del connettore montato** (anche esploso) mostra tubo sezionato, flangia,
 
 Qui si scaricano il **disegno PDF quotato** (con il foglio dei fori del connettore), lo **STEP** per il CAD, l'**STL** per la stampa 3D e i parametri JSON.
 
-![Disegno PDF del KB2SA generato da FeedLab LSC]({IMG}/s22_drawing_pdf1.jpg)
+![Disegno PDF del KB2SA generato da FeedLab LSCX]({IMG}/s22_drawing_pdf1.jpg)
 
 ### 3.7 Feed + parabola con openEMS o CST (🖥️ Full-wave openEMS → ⑥)
 
@@ -127,4 +128,4 @@ Esempio: **2320 MHz, parabola piena da 120 cm, f/D 0,6, polarizzazione lineare**
 | 🧪 Misure vs simulazione | S11, diagramma, Sole e cielo freddo, lobo da CST/HFSS/GRASP |
 | ℹ️ Credits | autore, licenza, contributori (tra cui Bill KB2SA), fonti tecniche |
 
-FeedLab LSC è software libero (GNU GPL v3). Segnalazioni e idee: pulsante **🐞 Segnala un problema** nella barra laterale, oppure github.com/IZ0JNY/FeedLab-LSC.
+FeedLab LSCX è software libero (GNU GPL v3). Segnalazioni e idee: pulsante **🐞 Segnala un problema** nella barra laterale, oppure github.com/IZ0JNY/FeedLab-LSC.

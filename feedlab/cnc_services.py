@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Ivan De Cesaris, IZ0JNY
-"""FeedLab LSC: online workshops suggested next to the cost estimate (links only: FeedLab sends nothing).
+"""FeedLab LSCX: online workshops suggested next to the cost estimate (links only: FeedLab sends nothing).
 
 The LSC feeds are mostly sheet metal (laser-cut blanks, bent or rolled) plus tubes faced on the lathe, so the list
 has three groups: laser cutting and bending of sheet, CNC turning and milling (tubes, flanges), 3D printing.

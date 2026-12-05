@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Ivan De Cesaris, IZ0JNY
-"""Final openEMS runs of the septum feeds, as FeedLab LSC builds them (rounded sheets, real probe Ø, N/SMA).
+"""Final openEMS runs of the septum feeds, as FeedLab LSCX builds them (rounded sheets, real probe Ø, N/SMA).
 
     python fdtd/verify_septum.py feed om6aa 1.296 100 [port]          feed alone, 100 cells/λ in the feed
     python fdtd/verify_septum.py dish om6aa 1900 0.35 [port] [air] [end_db] [focus_mm]   feed + dish at 1296 MHz
 
 Results: fdtd/results/septum_<tag>.json (numbers) and fdtd/results/septum_<tag>_results.json (the whole results.json,
-to open in FeedLab LSC, tab «Feed septum» or «Full-wave openEMS»). Several commands can be chained with « ; ».
+to open in FeedLab LSCX, tab «Feed septum» or «Full-wave openEMS»). Several commands can be chained with « ; ».
 """
 from __future__ import annotations
 

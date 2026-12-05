@@ -22,7 +22,7 @@ def _errors(at):
 
 
 def _start(at, band="1296", feed="w2imu"):
-    """The app starts blank: choose band, material and feed type like a user (FeedLab LSC: the dish is always the
+    """The app starts blank: choose band, material and feed type like a user (FeedLab LSCX: the dish is always the
     custom one, prime focus with the typical values of the band until the user changes them)."""
     b = next(s for s in at.selectbox if s.label == "Banda")
     b.select(next(o for o in b.options if o.startswith(band))).run()
@@ -104,7 +104,7 @@ def test_app_runs_in_every_language(isolated, lang):
 
 @pytest.mark.parametrize("band", ["1296", "2320", "2304", "3400", "5760"])
 def test_lsc_bands_have_coax_input_and_no_waveguide(isolated, band):
-    """FeedLab LSC: 23/13/9/6 cm in the band list, no WR guide or square base in the sidebar, coaxial input tab with
+    """FeedLab LSCX: 23/13/9/6 cm in the band list, no WR guide or square base in the sidebar, coaxial input tab with
     the N/SMA connector holes."""
     from feedlab import geometry
     at = AppTest.from_file(str(ROOT / "feedlab_main.py"), default_timeout=600)
@@ -119,6 +119,38 @@ def test_lsc_bands_have_coax_input_and_no_waveguide(isolated, band):
     assert geometry.COAX["ports"] == 2
     assert any("Fori per il connettore" in m.value for m in list(at.markdown) + list(at.subheader))
     geometry.COAX.update(connector="auto", ports=1)
+
+
+def test_3cm_works_like_feedlab(isolated):
+    """3 cm (Ivan 5/12/2026): the program becomes FeedLab 1.1.0: its feeds only there, output WR-75 / WR-90 (no SMA),
+    the mounting and λ/4 plate tabs replace the coaxial one, no septum tab."""
+    from feedlab import geometry
+    at = AppTest.from_file(str(ROOT / "feedlab_main.py"), default_timeout=600)
+    at.run()
+    _start(at, "1296", feed=None)
+    k = next(s for s in at.selectbox if s.label == "Tipo di feed")
+    assert not [o for o in k.options if o.startswith(("Pickett", "Axial", "Dual-Flare"))], k.options
+    _start(at, "10368", feed="axial_corrugated")
+    assert not at.exception, _errors(at)
+    k = next(s for s in at.selectbox if s.label == "Tipo di feed")
+    for n in ("Pickett-Potter", "Dual-mode 'optimum' Skobelev", "Axial Corrugated", "Dual-Flare, IZ0JNY", "Guida circolare aperta"):
+        assert any(o.startswith(n) for o in k.options), (n, k.options)
+    assert not any(o.startswith("KB2SA") for o in k.options)
+    tabs = [t.label for t in at.tabs]
+    assert "🔩 Montaggio feed + piastrina" in tabs and "🔲 Piastrina WR" in tabs and "🔌 Ingresso coassiale" not in tabs
+    assert "🌀 Feed septum" not in tabs
+    assert at.radio(key="x_out").options == ["WR-75", "WR-90"]
+    assert at.radio(key="x_out").value == "WR-90" and at.session_state["wr_wg"] == "WR-90"
+    at.radio(key="x_out").set_value("WR-75").run()
+    assert not at.exception, _errors(at)
+    assert at.session_state["wr_wg"] == "WR-75"
+    # back to 23 cm: LSC feeds and coaxial input, the 3 cm feed is not kept
+    b = next(s for s in at.selectbox if s.label == "Banda")
+    b.select(next(o for o in b.options if o.startswith("1296"))).run()
+    assert not at.exception, _errors(at)
+    assert at.session_state["feed_kind"] is None
+    tabs = [t.label for t in at.tabs]
+    assert "🔌 Ingresso coassiale" in tabs and "🌀 Feed septum" in tabs and "🔲 Piastrina WR" not in tabs
 
 
 def test_dimension_edit_with_apply_button(isolated):
@@ -214,7 +246,7 @@ def test_measurements_tab_overlays_simulation(isolated):
 
 @pytest.mark.parametrize("lang", ["it", "en"])
 def test_only_lsc_feeds_in_feed_list(isolated, monkeypatch, lang):
-    """FeedLab LSC, phase 1: W2IMU, VE4MA, Chaparral and KB2SA only (no horns, no 10-134 GHz feeds)."""
+    """FeedLab LSCX, phase 1: W2IMU, VE4MA, Chaparral and KB2SA only (no horns, no 10-134 GHz feeds) before 3 cm."""
     monkeypatch.setenv("FEEDLAB_LANG", lang)
     at = AppTest.from_file(str(ROOT / "feedlab_main.py"), default_timeout=600)
     at.run()
@@ -323,12 +355,12 @@ def test_band_change_after_opening_a_project_redesigns_the_feed(isolated, monkey
 
 
 def test_project_from_feedlab_out_of_band_is_refused(isolated, monkeypatch):
-    """A FeedLab (10-134 GHz) project is not a FeedLab LSC project: it is refused with a clear message."""
+    """A FeedLab project above 3 cm (24 GHz and up) is not a FeedLab LSCX project: it is refused with a clear message."""
     from feedlab import wizard
     at = AppTest.from_file(str(ROOT / "feedlab_main.py"), default_timeout=600)
     at.run()
     from feedlab import public_projects
-    data = _project_file(10.368, "w2imu", wizard.dish_from_prime(1200, 0.6), "Ottone CuZn39Pb3")
+    data = _project_file(24.048, "w2imu", wizard.dish_from_prime(1200, 0.6), "Ottone CuZn39Pb3")
     monkeypatch.setattr(public_projects, "download", lambda path, *a, **k: data)
     monkeypatch.setattr(public_projects, "list_projects",
                         lambda *a, **k: [{"path": "projects/x.feedlab.json", "name": "x", "folder": ""}])
@@ -336,7 +368,7 @@ def test_project_from_feedlab_out_of_band_is_refused(isolated, monkeypatch):
     at.button(key="pub_open").click().run()
     assert not at.exception, _errors(at)
     assert not any("Progetto aperto" in s.value for s in at.success)
-    assert at.session_state["f_ghz"] != 10.368
+    assert at.session_state["f_ghz"] != 24.048
 
 
 def test_kb2sa_feed_rx_chain_and_measured_dish(isolated):

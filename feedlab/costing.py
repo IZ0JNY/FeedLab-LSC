@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Ivan De Cesaris, IZ0JNY
-"""FeedLab LSC: indicative production cost of the feed, from its geometry (offline: nothing is sent anywhere).
+"""FeedLab LSCX: indicative production cost of the feed, from its geometry (offline: nothing is sent anywhere).
 
 The LSC feeds (23-6 cm) are big: they are not machined from solid as in FeedLab, but built from
   * commercial tube cut to length and faced on the lathe (input guide, cylinders up to Ø 200 mm),

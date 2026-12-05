@@ -1,6 +1,6 @@
 # OK1DFC septum feed + 1.9 m dish at 1296 MHz
 
-Feed and dish in one full-wave model, as suggested by Bill KB2SA. Made with FeedLab LSC 0.3.
+Feed and dish in one full-wave model, as suggested by Bill KB2SA. Made with FeedLab LSCX 0.3.
 
 **Model:** OK1DFC square septum feed for 1296 MHz (guide 144.8 mm inside, septum from the OK1DFC «23.pdf» sheet,
 2 mm septum, 2.5 mm walls), two N probes 42.5 mm long at 41.8 mm from the back wall (50 Ω ports; probe position

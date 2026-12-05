@@ -1,7 +1,7 @@
-name: FeedLab LSC per Windows e Linux
+name: FeedLab LSCX per Windows e Linux
 
 on:
-  # FeedLab LSC: no automatic release on every push to main (see PIANO_LSC.md); releases only from a v* tag
+  # FeedLab LSCX: no automatic release on every push to main (see PIANO_LSC.md); releases only from a v* tag
   push:
     tags: ["v*"]
     branches: [main]
@@ -86,7 +86,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: unsigned-setup
-          path: dist/FeedLab-LSC-Setup-*.exe
+          path: dist/FeedLab-LSCX-Setup-*.exe
           retention-days: 1
       - name: Sign the installer (SignPath)
         id: sign
@@ -107,7 +107,7 @@ jobs:
         if: steps.sign.outcome == 'success'
         shell: pwsh
         run: |
-          $signed = Get-ChildItem dist\signed -Recurse -Filter "FeedLab-LSC-Setup-*.exe" | Select-Object -First 1
+          $signed = Get-ChildItem dist\signed -Recurse -Filter "FeedLab-LSCX-Setup-*.exe" | Select-Object -First 1
           if (-not $signed) { throw "SignPath: nessun installer firmato restituito" }
           $sig = Get-AuthenticodeSignature $signed.FullName
           Write-Host "firma: $($sig.Status) $($sig.SignerCertificate.Subject)"
@@ -120,7 +120,7 @@ jobs:
       - name: Signature of the installer
         shell: pwsh
         run: |
-          $setup = Get-ChildItem dist\FeedLab-LSC-Setup-*.exe | Select-Object -First 1
+          $setup = Get-ChildItem dist\FeedLab-LSCX-Setup-*.exe | Select-Object -First 1
           $sig = Get-AuthenticodeSignature $setup.FullName
           if ($sig.Status -eq "Valid") { Write-Host "Installer firmato: $($sig.SignerCertificate.Subject)" }
           else { Write-Host "::notice::Installer NON firmato ($($sig.Status)): SignPath non configurato o firma non riuscita" }
@@ -132,9 +132,9 @@ jobs:
       - name: Silent install + server smoke test + screenshot
         shell: pwsh
         run: |
-          $setup = Get-ChildItem dist\FeedLab-LSC-Setup-*.exe | Select-Object -First 1
+          $setup = Get-ChildItem dist\FeedLab-LSCX-Setup-*.exe | Select-Object -First 1
           Start-Process $setup.FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/CURRENTUSER","/NORESTART" -Wait
-          $app = "$env:LOCALAPPDATA\Programs\FeedLab-LSC"
+          $app = "$env:LOCALAPPDATA\Programs\FeedLab-LSCX"
           if (-not (Test-Path "$app\python\pythonw.exe")) { throw "installazione non trovata" }
           if (Test-Path "$app\python\FeedLab.exe") { throw "FeedLab.exe (pythonw modificato) non deve più esserci" }
           foreach ($exe in "python.exe", "pythonw.exe") {      # interpreters must keep the PSF signature
@@ -160,8 +160,8 @@ jobs:
       - name: Install over an existing FeedLab (prompt screenshot, output kept)
         shell: pwsh
         run: |
-          $setup = Get-ChildItem dist\FeedLab-LSC-Setup-*.exe | Select-Object -First 1
-          $app = "$env:LOCALAPPDATA\Programs\FeedLab-LSC"
+          $setup = Get-ChildItem dist\FeedLab-LSCX-Setup-*.exe | Select-Object -First 1
+          $app = "$env:LOCALAPPDATA\Programs\FeedLab-LSCX"
           New-Item -ItemType Directory -Force "$app\output\prova" | Out-Null
           Set-Content "$app\output\prova\progetto.json" '{"keep": true}'
           New-Item -ItemType Directory -Force screens-installer | Out-Null
@@ -181,7 +181,7 @@ jobs:
               Write-Host "IMGB64_${lang}_END"
             } catch { Write-Host "::warning::screenshot non riuscito: $_" }
             Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
-            Get-Process | Where-Object { $_.ProcessName -like "FeedLab-LSC-Setup*" -or $_.ProcessName -like "*.tmp" } | Stop-Process -Force -ErrorAction SilentlyContinue
+            Get-Process | Where-Object { $_.ProcessName -like "FeedLab-LSCX-Setup*" -or $_.ProcessName -like "*.tmp" } | Stop-Process -Force -ErrorAction SilentlyContinue
             Start-Sleep 2
           }
           Start-Process $setup.FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/CURRENTUSER","/NORESTART" -Wait
@@ -196,16 +196,16 @@ jobs:
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
-          name: FeedLab-LSC-Windows-${{ steps.ver.outputs.version }}
+          name: FeedLab-LSCX-Windows-${{ steps.ver.outputs.version }}
           path: |
-            dist/FeedLab-LSC-Setup-*.exe
+            dist/FeedLab-LSCX-Setup-*.exe
             dist/SHA256SUMS.txt
             dist/screenshot.png
           retention-days: 30
       - uses: actions/upload-artifact@v4
         with:
-          name: FeedLab-LSC-Windows-portable-${{ steps.ver.outputs.version }}
-          path: dist/FeedLab-LSC-*-portable.zip
+          name: FeedLab-LSCX-Windows-portable-${{ steps.ver.outputs.version }}
+          path: dist/FeedLab-LSCX-*-portable.zip
           retention-days: 30
 
   linux:
@@ -242,7 +242,7 @@ jobs:
           PYTHONNOUSERSITE=1 PYTHONPATH=build/pytest $py -m pytest -q -ra -p no:cacheprovider
       - name: AppImage smoke test
         run: |
-          app=$(ls dist/FeedLab-LSC-*-x86_64.AppImage)
+          app=$(ls dist/FeedLab-LSCX-*-x86_64.AppImage)
           chmod +x "$app"
           export APPIMAGE_EXTRACT_AND_RUN=1          # the runner has no FUSE
           "$app" --selftest
@@ -257,9 +257,9 @@ jobs:
           ls -la dist
       - uses: actions/upload-artifact@v4
         with:
-          name: FeedLab-LSC-Linux-${{ steps.ver.outputs.version }}
+          name: FeedLab-LSCX-Linux-${{ steps.ver.outputs.version }}
           path: |
-            dist/FeedLab-LSC-*-x86_64.AppImage
+            dist/FeedLab-LSCX-*-x86_64.AppImage
             dist/SHA256SUMS-linux.txt
           retention-days: 30
           compression-level: 0
@@ -274,7 +274,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: dist
-          pattern: FeedLab-LSC-*
+          pattern: FeedLab-LSCX-*
           merge-multiple: true
       - name: Publish (new version) or add what is missing (version already published)
         env:
@@ -287,12 +287,12 @@ jobs:
           tag="v$v"
           cd dist
           ls -la
-          files=(FeedLab-LSC-Setup-*.exe FeedLab-LSC-*-portable.zip FeedLab-LSC-*-x86_64.AppImage)
+          files=(FeedLab-LSCX-Setup-*.exe FeedLab-LSCX-*-portable.zip FeedLab-LSCX-*-x86_64.AppImage)
           if gh release view "$tag" > /dev/null 2>&1; then
             # a release made from the GitHub site together with the tag: give it the title and the notes of
             # windows/RELEASE_NOTES.md when it has none (notes written by hand are kept)
             if [ -z "$(gh release view "$tag" --json body --jq .body)" ]; then
-              gh release edit "$tag" --title "FeedLab LSC $tag per Windows e Linux" --notes-file ../notes.md
+              gh release edit "$tag" --title "FeedLab LSCX $tag per Windows e Linux" --notes-file ../notes.md
             fi
             # never overwrite published files: only add the ones the release does not have yet
             # (e.g. the Linux packages of a version first published for Windows only)
@@ -311,5 +311,5 @@ jobs:
             cat SHA256SUMS.txt SHA256SUMS-linux.txt > SHA256SUMS-all.txt
             mv SHA256SUMS-all.txt SHA256SUMS.txt
             gh release create "$tag" "${files[@]}" SHA256SUMS.txt --target "$GITHUB_SHA" --latest \
-              --title "FeedLab LSC $tag per Windows e Linux" --notes-file ../notes.md
+              --title "FeedLab LSCX $tag per Windows e Linux" --notes-file ../notes.md
           fi

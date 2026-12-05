@@ -95,7 +95,7 @@ def mesh_loss_db(g: float, d: float, lam: float) -> float:
     return 10 * math.log10(max(1e-9, 1 - mesh_leakage(g, d, lam)))
 
 
-# FeedLab LSC (Ivan, 5/12/2026): the kinds of mesh a dish can have, with the dimensions the user measures (letters
+# FeedLab LSCX (Ivan, 5/12/2026): the kinds of mesh a dish can have, with the dimensions the user measures (letters
 # as in the 3D sketch). Otoshi's formula is for a square wire grid; the other kinds go through an equivalent square
 # grid, chosen on the safe side (more leakage, never less):
 #   square      A = pitch, centre to centre (the nominal 1/2", 1/4"...), d = wire Ø         -> g = A, d

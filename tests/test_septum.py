@@ -1,4 +1,4 @@
-"""Septum feeds (FeedLab LSC phase 2): designs on every band, septum outline, DXF, openEMS script (run with the fake
+"""Septum feeds (FeedLab LSCX phase 2): designs on every band, septum outline, DXF, openEMS script (run with the fake
 openEMS), results with RHCP/LHCP and axial ratio, feed + dish analysis of a septum run."""
 import json
 import math

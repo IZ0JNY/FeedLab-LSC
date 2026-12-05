@@ -1,8 +1,8 @@
 <#
   Builds FeedLab for Windows:
     build\FeedLab\            portable folder (embedded Python + packages + app)
-    dist\FeedLab-LSC-<ver>-portable.zip
-    dist\FeedLab-LSC-Setup-<ver>.exe   (if Inno Setup is installed)
+    dist\FeedLab-LSCX-<ver>-portable.zip
+    dist\FeedLab-LSCX-Setup-<ver>.exe   (if Inno Setup is installed)
 
   Requirements: Windows 10/11 x64, a regular Python 3.x x64 on PATH (same minor version as -PyVersion),
   internet access. Usage (PowerShell):  .\windows\build.ps1 [-Version 0.3.0] [-PyVersion 3.13.9]
@@ -61,7 +61,7 @@ Get-ChildItem -Recurse -Directory -Filter "__pycache__" "$build\app" | Remove-It
 Set-Content -Encoding ascii "$build\FeedLab.bat" "@start `"`" `"%~dp0python\pythonw.exe`" -m feedlab.desktop %*`r`n"
 Set-Content -Encoding ascii "$build\FeedLab (browser).bat" "@start `"`" `"%~dp0python\pythonw.exe`" -m feedlab.desktop --browser`r`n"
 Set-Content -Encoding utf8 "$build\LEGGIMI.txt" @"
-FeedLab LSC $Version - Progettazione di feed per parabole a 23, 13, 9 e 6 cm
+FeedLab LSCX $Version - Progettazione di feed per parabole a 23, 13, 9, 6 e 3 cm
 Avvio: doppio clic su FeedLab.bat (finestra propria) oppure "FeedLab (browser).bat".
 openEMS (opzionale, per la deep analysis full-wave): scheda "Full-wave openEMS" > Installazione.
 Progetto: https://github.com/IZ0JNY/FeedLab-LSC
@@ -73,7 +73,7 @@ Progetto: https://github.com/IZ0JNY/FeedLab-LSC
 if ($LASTEXITCODE -ne 0) { throw "self-test failed" }
 
 # 6. portable zip
-$portable = Join-Path $dist "FeedLab-LSC-$Version-portable.zip"
+$portable = Join-Path $dist "FeedLab-LSCX-$Version-portable.zip"
 if (Test-Path $portable) { Remove-Item $portable }
 Compress-Archive -Path $build -DestinationPath $portable -CompressionLevel Optimal
 

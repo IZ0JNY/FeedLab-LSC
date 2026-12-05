@@ -1,4 +1,4 @@
-"""FeedLab LSC: one working elevation for the whole app (Ivan, 2026-12-05: «come visualizziamo nel 3D l'elevazione?
+"""FeedLab LSCX: one working elevation for the whole app (Ivan, 2026-12-05: «come visualizziamo nel 3D l'elevazione?
 Per permettere di modificarla»). It lives in the project's scenario (lab_scenario["elev_deg"], saved with the
 project) and every widget that shows it (the 3D dish + feed slider, the Laboratory scenario, the dish inputs of
 the openEMS results) follows it: each widget is set from it just before it is drawn and writes it back when the

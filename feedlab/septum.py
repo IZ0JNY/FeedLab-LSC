@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Ivan De Cesaris, IZ0JNY
-"""Septum feeds for 23, 13, 9 and 6 cm (FeedLab LSC, phase 2 of PIANO_LSC.md).
+"""Septum feeds for 23, 13, 9 and 6 cm (FeedLab LSCX, phase 2 of PIANO_LSC.md).
 
 A septum polariser is a guide (square or round) split at the back by a metal plate, the septum, into two half
 guides. Each half has its own coaxial probe (N or SMA): one port radiates RHCP, the other LHCP, with no hybrid.

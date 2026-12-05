@@ -1,4 +1,4 @@
-"""Waveguide helpers: cutoff, guide wavelength, standard sizes (FeedLab LSC: 1.2-9.5 GHz)."""
+"""Waveguide helpers: cutoff, guide wavelength, standard sizes (FeedLab LSCX: 1.2-10.5 GHz)."""
 from __future__ import annotations
 
 import math
@@ -66,13 +66,21 @@ RECT_WG = {w.name: w for w in [
 ]}
 
 # Amateur microwave bands commonly used (narrowband segments), GHz
-# FeedLab LSC: design frequencies of the EME segments on 23, 13, 9 and 6 cm (PIANO_LSC.md). 13 cm has two:
+# FeedLab LSCX: design frequencies of the EME segments on 23, 13, 9 and 6 cm (PIANO_LSC.md). 13 cm has two:
 # 2320 MHz (most of Europe) and 2304 MHz (USA and some European countries)
+# FeedLab LSCX (Ivan, 5/12/2026): also 3 cm, 10368 MHz, where the program works like FeedLab (its feeds, WR guide,
+# λ/4 plate, mounting and CNC files), only for that band
 HAM_BANDS_GHZ = {
-    "23 cm": 1.296, "13 cm": 2.320, "13 cm, USA": 2.304, "9 cm": 3.400, "6 cm": 5.760,
+    "23 cm": 1.296, "13 cm": 2.320, "13 cm, USA": 2.304, "9 cm": 3.400, "6 cm": 5.760, "3 cm": 10.368,
 }
-F_MIN_GHZ, F_MAX_GHZ = 1.2, 9.5           # free frequency entry (Ivan: 1.2-6 GHz, then up to 9.5 GHz on 4/12/2026,
-                                          # for non-standard frequencies such as 8400 MHz)
+F_MIN_GHZ, F_MAX_GHZ = 1.2, 10.5          # free frequency entry (Ivan: 1.2-6 GHz, then up to 9.5 GHz on 4/12/2026,
+                                          # for non-standard frequencies such as 8400 MHz; 10.5 GHz with 3 cm, 5/12)
+X_BAND_GHZ = (10.0, 10.5)                 # 3 cm band: FeedLab mode (feeds, waveguide input, plate, CNC)
+
+
+def is_x_band(f_ghz) -> bool:
+    """True on the 3 cm band (10-10.5 GHz), where FeedLab LSCX works like FeedLab."""
+    return f_ghz is not None and X_BAND_GHZ[0] - 1e-9 <= float(f_ghz) <= X_BAND_GHZ[1] + 1e-9
 
 
 def suggest_rect_wg(f_ghz: float) -> list[str]:

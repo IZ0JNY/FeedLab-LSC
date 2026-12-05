@@ -15,7 +15,7 @@ def test_axial_corrugated_matches_spreadsheet_47ghz():
 
 
 def test_wizard_offers_only_lsc_feeds():
-    """FeedLab LSC: the axial corrugated (and every other FeedLab feed) is not in the list or in the wizard."""
+    """FeedLab LSCX: the axial corrugated (and every other FeedLab feed) is not in the list or in the wizard."""
     assert "axial_corrugated" not in geometry.FEED_TYPES and "axial_corrugated" in geometry.RETIRED_FEED_TYPES
     for f in (1.296, 2.32, 3.4, 5.76):
         for d in (wizard.dish_from_prime(3000, 0.4), wizard.dish_from_prime(2400, 0.6),

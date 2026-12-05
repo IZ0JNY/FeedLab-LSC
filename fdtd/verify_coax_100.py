@@ -1,4 +1,4 @@
-"""FeedLab LSC: openEMS model with the coaxial input (backshort + SMA probe + 50 Ω lumped port) at 100 cells/λ,
+"""FeedLab LSCX: openEMS model with the coaxial input (backshort + SMA probe + 50 Ω lumped port) at 100 cells/λ,
 W2IMU at 5.76 GHz, f/D 0.6, against the same horn fed by its circular guide (TE11 port, quarter model):
 S11 seen from the connector and dish efficiency -> fdtd/results/coax_verify_100cpl.json.
 COAX_CPL (default 100) for a quicker check; the coax model is always full (no symmetry wall)."""

@@ -109,6 +109,11 @@ TECH_SOURCES = [
      "flare quadrati e ottagonali per f/D 0,5–0,85, guida circolare 0,71λ", "http://www.w1ghz.org/antbook/conf/SEPTUM.pdf"),
     ("S57UUU", "*A simple circular polarizer for 10 GHz* (EME 2006)", "polarizzatore a lamina dielettrica a 10 GHz",
      "https://lea.hamradio.si/~s57uuu/emeconf/eme06.htm"),
+    # 3 cm (FeedLab LSCX works like FeedLab there, Ivan 5/12/2026): 10 GHz sources are welcome again
+    ("Paul W1GHZ, AD6FP, AA6IW", "*Improving the Dual-band 10 & 24 GHz Feedhorn for Offset Dishes*; filtro LPF 10 GHz",
+     "feed dual-band 10/24 GHz per offset", "http://www.w1ghz.org/antbook/conf/dualband_feedhorn.pdf"),
+    ("Ivan IZ0JNY", "*FeedLab* 1.1.0 (10–134 GHz)",
+     "a 3 cm: feed, piastrina λ/4 per WR-90 e WR-75, montaggio, file CNC e stima dei costi", "https://github.com/IZ0JNY/FeedLab"),
     ("DL4MUP", "note sul septum feed e sul trasformatore a setto in guida rettangolare", "polarizzatore a setto",
      "https://www.qsl.net/dl4mup/Septum/septum.html"),
     ("DUBUS", "rivista tecnica per VHF, UHF e microonde", "articoli di Jeff WA6KBL e della comunità EME", "https://www.dubus.org"),
@@ -146,13 +151,13 @@ def dish_sources() -> list[str]:
 def render(st, header: bool = True) -> None:
     if header:
         st.header("ℹ️ Credits")
-    st.markdown(f"**FeedLab LSC — feed per parabole a 23, 13, 9 e 6 cm**  \n"
+    st.markdown(f"**FeedLab LSCX — feed per parabole a 23, 13, 9, 6 e 3 cm**  \n"
                 f"Versione **{__version__}**")
     st.markdown(f"Software sviluppato da **{AUTHOR}**  \n"
                 f"✉️ [{EMAIL}](mailto:{EMAIL}) · GitHub: [{REPO.split('//')[1]}]({REPO})")
     from . import donate, i18n
     _lang = i18n.get_lang()
-    if donate.account():   # «Sostieni FeedLab LSC» box: choose the level below, then the big PayPal button above
+    if donate.account():   # «Sostieni FeedLab LSCX» box: choose the level below, then the big PayPal button above
         _key = "donate_box_tab" if header else "donate_box_dlg"
         st.markdown(donate.BOX_CSS.format(key=_key), unsafe_allow_html=True)
         _en = _lang == "en"

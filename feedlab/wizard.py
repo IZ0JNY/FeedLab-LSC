@@ -27,7 +27,7 @@ class Dish:
     fD: float                 # prime f/D, or offset-equivalent f/D seen by the feed
     f_mm: float | None = None
     note: str = ""
-    # FeedLab LSC: the surface of the dish (solid or wire mesh), its accuracy and an optional central obstruction
+    # FeedLab LSCX: the surface of the dish (solid or wire mesh), its accuracy and an optional central obstruction
     surface: str = "solid"    # "solid" | "mesh"
     mesh_mm: float | None = None   # pitch of the square grid (centre to centre) used by Otoshi's formula
     wire_mm: float | None = None   # wire diameter of that grid
@@ -61,7 +61,9 @@ _DISH_DEFAULTS = [
     (1.8, dict(D_prime=3000.0, D_offset=1500.0, fD=0.40, mesh_mm=12.7, wire_mm=1.0, rms_mm=3.0)),
     (2.8, dict(D_prime=2400.0, D_offset=1200.0, fD=0.40, mesh_mm=6.35, wire_mm=0.8, rms_mm=2.0)),
     (4.5, dict(D_prime=2400.0, D_offset=1200.0, fD=0.40, mesh_mm=6.35, wire_mm=0.8, rms_mm=1.5)),
-    (99.0, dict(D_prime=1800.0, D_offset=1200.0, fD=0.40, mesh_mm=3.2, wire_mm=0.5, rms_mm=1.0)),
+    (9.5, dict(D_prime=1800.0, D_offset=1200.0, fD=0.40, mesh_mm=3.2, wire_mm=0.5, rms_mm=1.0)),
+    # 3 cm (FeedLab LSCX): solid or fine perforated dishes of 1.8-3 m, surface better than 0.5 mm rms
+    (99.0, dict(D_prime=2400.0, D_offset=1200.0, fD=0.40, mesh_mm=1.6, wire_mm=0.3, rms_mm=0.5)),
 ]
 OFFSET_FD_DEFAULT = 0.6                   # f / width, the convention of offset dish makers
 
@@ -176,7 +178,7 @@ def recommend(dish: Dish, f_ghz: float, polarization: str = "linear", priority: 
     cands = []
 
     def add(kind, why, warn=(), **kw):
-        if kind not in geometry.FEED_TYPES:      # FeedLab LSC: only the feeds in its list
+        if kind not in geometry.feed_types(f_ghz):   # only the feeds of the band (LSC list, FeedLab's on 3 cm)
             return
         try:
             geo = geometry.build(kind, f_ghz, fD=fD_feed, **kw) if kind not in geometry.RECT_KINDS else \
@@ -192,7 +194,7 @@ def recommend(dish: Dish, f_ghz: float, polarization: str = "linear", priority: 
         est = eta if eta is not None else base * reflector.blocking_efficiency(blk, dish.D_mm, 0.8)
         score = est
         w = list(warn)
-        cands.append(Candidate(kind, geometry.FEED_TYPES[kind], score, est, bfd, blk, list(why), w, geo))
+        cands.append(Candidate(kind, geometry.feed_name(kind), score, est, bfd, blk, list(why), w, geo))
 
     # ---------- candidate generation ----------
     hi_freq = f_ghz > 70

@@ -88,6 +88,10 @@ def w2imu_oe2igl(f_ghz: float, opening_angle_deg: float) -> Design:
     """OE2IGL W2IMU dual-mode design guide (parametric calculation) (openEMS-verified); input = full dish opening angle."""
     lam = wavelength_mm(f_ghz)
     th = opening_angle_deg
+    # the polynomials of the guide hold up to ~98° (f/D 0.55): beyond it B and C go negative or below cutoff and
+    # the app crashed (FeedLab LSCX, 3 cm, f/D 0.40). Deeper dishes get the f/D 0.55 horn and a note.
+    clamped = th > OE2IGL_W2IMU_MAX_DEG
+    th = min(th, OE2IGL_W2IMU_MAX_DEG)
     fc = 0.77 * f_ghz
     A = 299.792458 / 1.706 / fc
     B = (-1.77531e-8 * th ** 4 + 5.66609e-6 * th ** 3 - 6.67931e-4 * th ** 2 + 0.0340124 * th - 0.60017) * th * lam
@@ -101,7 +105,13 @@ def w2imu_oe2igl(f_ghz: float, opening_angle_deg: float) -> Design:
                    "f_min_ghz": 1.15 * fc, "f_max_ghz": 1.57 * fc},
                   "OE2IGL DualModeHorn-design-guide 2024",
                   ["η 77% (f/D 0.5) … 80% (f/D 0.8)",
-                   f"progettato per l'angolo di apertura completo della parabola: {th:.1f}°"])
+                   f"progettato per l'angolo di apertura completo della parabola: {th:.1f}°"] +
+                  ([f"parabola più profonda di f/D 0.55 ({opening_angle_deg:.1f}°): fuori dalla design guide OE2IGL, "
+                    "tromba calcolata per f/D 0.55; per parabole profonde meglio VE4MA, Chaparral o Axial Corrugated"]
+                   if clamped else []))
+
+
+OE2IGL_W2IMU_MAX_DEG = 98.0        # full opening angle of f/D 0.55, limit of the OE2IGL W2IMU polynomials
 
 
 def large_w2imu_30deg(f_ghz: float, B_lambda: float = 1.78) -> Design:
@@ -203,8 +213,11 @@ def axial_corrugated_oe2igl(f_ghz: float, opening_angle_deg: float) -> Design:
     tol = 0.1 if f_ghz < 30 else 0.05 if f_ghz < 55 else 0.02
     notes = [f"tolleranza di lavorazione ±{tol} mm (OE2IGL)",
              "valido 10–76 GHz, prime focus f/D 0.33–0.90, offset 0.33–0.80"]
-    if not 10 <= f_ghz <= 76:
-        notes.append("ATTENZIONE: fuori dall'intervallo di frequenza validato (10–76 GHz)")
+    # the 76 GHz band (75.5–81 GHz, 76.032) is inside the guide's 76 GHz; above it the dimensions are the same rule
+    # scaled with λ, never checked by OE2IGL: a yellow warning in the app (Ivan, 2026-12-04, 122 GHz)
+    if not 10 <= f_ghz <= 81:
+        notes.append("ATTENZIONE: a questa frequenza la design guide OE2IGL non è stata verificata (vale 10–76 GHz): "
+                     "le quote sono la stessa regola scalata con λ, verifica il feed con openEMS prima di costruirlo")
     return Design("Axial Corrugated Feedhorn CT1DMK, parametric calculation OE2IGL", f_ghz, {**d, **eff}, "OE2IGL high-performance-axial-corrugated-feed v1.4", notes)
 
 

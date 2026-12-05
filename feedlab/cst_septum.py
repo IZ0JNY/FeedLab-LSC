@@ -32,7 +32,7 @@ def macro(feed: SeptumFeed, dish: dict | None = None, cells_per_lambda: int = 10
     f_lo, f_hi = f0 * (1 - band_pct / 200), f0 * (1 + band_pct / 200)
     ffs = [f_lo, f0, f_hi]
     H, t, L, tb = feed.half, feed.wall, feed.length, feed.back_t
-    hdr = [f"' FeedLab LSC - feed septum {feed.kind.upper()} {f0 * 1000:.1f} MHz - CST Studio Suite macro",
+    hdr = [f"' FeedLab LSCX - feed septum {feed.kind.upper()} {f0 * 1000:.1f} MHz - CST Studio Suite macro",
            "' IT: nuovo progetto vuoto (MW & RF & Optical), poi Home > Macros > Run Macro e scegli questo file.",
            "'     Ogni passo va nella History List. Il solutore NON parte da solo: controlla e premi Start.",
            "' EN: new empty project (MW & RF & Optical), then Home > Macros > Run Macro and pick this file.",
@@ -125,7 +125,7 @@ def macro(feed: SeptumFeed, dish: dict | None = None, cells_per_lambda: int = 10
     return "\r\n".join(Lh)
 
 
-_README = """FeedLab LSC - feed septum {kind} {f:.1f} MHz - CST Studio Suite
+_README = """FeedLab LSCX - feed septum {kind} {f:.1f} MHz - CST Studio Suite
 IT
   1) CST Studio Suite: File > New > progetto vuoto MW & RF & Optical.
   2) Home > Macros > Run Macro... e scegli {macro}.

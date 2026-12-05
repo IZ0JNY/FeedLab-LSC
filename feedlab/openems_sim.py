@@ -74,13 +74,13 @@ class DeepConfig:
                                           # the time step); 0.2 cell at 100 c/λ = λ/500, 0 = exact lines
     plate: dict = field(default_factory=dict)   # λ/4 matching plate + WR input guide (plate_payload); empty = the
                                           # feed alone, fed by its circular guide (TE11 port)
-    dish: dict = field(default_factory=dict)    # FeedLab LSC: feed + prime-focus dish in one model (dish_payload);
+    dish: dict = field(default_factory=dict)    # FeedLab LSCX: feed + prime-focus dish in one model (dish_payload);
                                           # empty = the feed alone
     excite_port: int = 1                  # coaxial feed with two probes: the probe that is fed (the other one ends
                                           # on 50 Ω). Two runs (1 and 2) give the whole S matrix and circular polarisation
     sphere_theta: list = field(default_factory=list)   # explicit θ of the sphere (dish: fine around the beam)
     sphere_phi_step: float = 0.0          # φ step of the sphere (0 = sphere_step)
-    antc: dict = field(default_factory=dict)    # FeedLab LSC, feed + dish: T antenna and G/T at the working elevation
+    antc: dict = field(default_factory=dict)    # FeedLab LSCX, feed + dish: T antenna and G/T at the working elevation
                                           # by the ANTC method of Bill KB2SA, computed by the script (antc_payload)
     openems_root: str = ""                # filled in by openems_local when known
     label: str = ""
@@ -107,7 +107,7 @@ def geometry_payload(geo: FeedGeometry) -> dict:
 
 
 def coax_payload(geo: FeedGeometry) -> dict:
-    """FeedLab LSC: coaxial probe input (backshort disc + probe wire(s) + 50 Ω lumped port at the wall), for the
+    """FeedLab LSCX: coaxial probe input (backshort disc + probe wire(s) + 50 Ω lumped port at the wall), for the
     openEMS model. Empty when the feed has no coaxial input (then the model is fed by a TE11 guide port)."""
     lau = getattr(geo, "coax", None)
     if lau is None:
@@ -138,7 +138,7 @@ def plate_payload(p) -> dict:
 
 def dish_payload(geo: FeedGeometry, D_mm: float, fD: float, focus_mm: float, struts_n: int = 0,
                  strut_w_mm: float = 0.0, strut_mat: str = "none", strut_angle0: float = 45.0) -> dict:
-    """FeedLab LSC: a solid prime-focus paraboloid in front of the feed, for the feed + dish model (Bill KB2SA: the
+    """FeedLab LSCX: a solid prime-focus paraboloid in front of the feed, for the feed + dish model (Bill KB2SA: the
     interaction between dish and feed changes gain, S12, axial ratio and pattern, and the feed-alone analysis with
     the dish added afterwards does not see it).
 
@@ -165,7 +165,7 @@ DISH_FF = dict(sphere=True, sphere_step=0.5, sphere_phi_step=2.0, theta_step=0.2
 
 def antc_payload(elev_deg: float, nf_db: float = 0.3, line_loss_db: float = 0.0, rms_mm: float = 0.0,
                  tilt_phi_deg: float = 90.0) -> dict:
-    """FeedLab LSC: what the feed + dish script needs to compute T antenna and G/T at the working elevation with the
+    """FeedLab LSCX: what the feed + dish script needs to compute T antenna and G/T at the working elevation with the
     ANTC method (M. Macaš, R. Galuščák 2009, used by Bill KB2SA): the sky/ground brightness table against the zenith
     angle, the elevation, the receiver. The script tilts the whole simulated far field to that elevation."""
     from . import noise
@@ -439,7 +439,7 @@ def build(sim_path):
     # optional λ/4 matching plate (z from -T_PL to 0, feed base at z = 0) and WR guide behind it (z < -T_PL):
     # broad wall along y, so TE10 is polarised along x like the feed's TE11
     PL = C.get("plate") or {}
-    # FeedLab LSC: coaxial input. The input guide is closed at z = 0 .. BS_T by the backshort disc; probe 1 lies on
+    # FeedLab LSCX: coaxial input. The input guide is closed at z = 0 .. BS_T by the backshort disc; probe 1 lies on
     # the +x axis (TE11 polarised along x), probe 2 (dual/CP) on the +y axis, each fed through the wall by a 50 Ω
     # lumped port across the coaxial aperture. The model is always full (see effective_symmetry)
     CX = G.get("coax") or {}
@@ -463,7 +463,7 @@ def build(sim_path):
         xy_pl = [0.5 * WA, 0.5 * WB, 0.5 * WA + w_in, 0.5 * WB + w_in, 0.5 * float(PL["a"]), 0.5 * float(PL["b"]),
                  0.5 * float(PL["outer"])] + ([0.5 * float(PL["circ_diam"])] if T_PL - T_AP > 1e-6 else [])
         z_pl = [-T_PL, -(T_PL - T_AP), -T_PL - FL_T]
-    # FeedLab LSC: feed + dish. A solid paraboloid (thickness 2 air cells, so the staircase never leaks) in front of
+    # FeedLab LSCX: feed + dish. A solid paraboloid (thickness 2 air cells, so the staircase never leaks) in front of
     # the feed, its focus at DSH["z_focus"]; the air mesh runs out to the rim and up to the vertex. The main beam points
     # to -z (theta = 180 deg in the far field of this script)
     DSH = C.get("dish") or {}

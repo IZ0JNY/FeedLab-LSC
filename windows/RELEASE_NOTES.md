@@ -1,10 +1,15 @@
-## FeedLab LSC 0.3.1 beta per Windows e Linux / for Windows and Linux
+## FeedLab LSCX 0.4.0 beta per Windows e Linux / for Windows and Linux
 
 **Versione di prova per i beta tester / Test version for beta testers.** Segnalate i problemi con il pulsante «Segnala un problema» / Please report problems with the «Report a problem» button.
 
-**Installazione / Installation:** Windows: `FeedLab-LSC-Setup-0.3.1.exe` (senza diritti di amministratore / no admin rights) oppure / or `FeedLab-LSC-0.3.1-portable.zip`. Linux: `FeedLab-LSC-0.3.1-x86_64.AppImage` (`chmod +x`, poi doppio clic / then double-click). Controllo del file scaricato / check the download: `SHA256SUMS.txt`.
+**Installazione / Installation:** Windows: `FeedLab-LSCX-Setup-0.4.0.exe` (senza diritti di amministratore / no admin rights) oppure / or `FeedLab-LSCX-0.4.0-portable.zip`. Linux: `FeedLab-LSCX-0.4.0-x86_64.AppImage` (`chmod +x`, poi doppio clic / then double-click). Controllo del file scaricato / check the download: `SHA256SUMS.txt`.
 
 ### 🇮🇹 Novità
+- **Nuovo nome: FeedLab LSCX** (prima FeedLab LSC), con la nuova icona «LSCX». Chi ha già FeedLab LSC installa sopra: stessa cartella, impostazioni, progetti e simulazioni restano dove sono.
+- **Banda dei 3 cm (10368 MHz)**, e frequenza libera fino a 10500 MHz. A 10 GHz il programma **lavora come FeedLab**: compaiono i feed di FeedLab (W2IMU OE2IGL, Large W2IMU, Skobelev, Pickett-Potter, Axial Corrugated CT1DMK/OE2IGL, Dual-Flare IZ0JNY, coffee-can, VE4MA, Chaparral), **solo** su questa banda.
+- **Uscita del feed a 10 GHz: WR-90 o WR-75**, come FeedLab 1.1.0 (niente SMA né N). Schede **🔩 Montaggio feed + piastrina** e **🔲 Piastrina WR** (piastrina λ/4 di adattamento, viti, fori, controllo di produzione), lavorazione CNC dell'esterno, disegno e STEP/STL della piastrina, **stima del prezzo CNC e officine CNC online** come in FeedLab 1.1.0. Le schede 🔌 Ingresso coassiale e 🌀 Feed septum restano alle bande 23–6 cm.
+- **W2IMU OE2IGL su parabole profonde** (f/D sotto 0,55): prima il programma si bloccava, ora la tromba è calcolata per f/D 0,55 con un avviso.
+- **Misure col Sole**: flusso solare interpolato anche da RSTN 8800 MHz (per i 10 GHz).
 - **OM6AA migliorato**: sonda ottimizzata con openEMS, adattamento in banda da −11,8 a −18,4 dB (±2,5 %). **OK1DFC**: sonda a 41,8 mm dal fondo, lunga 42,5 mm (−21 dB in banda).
 - **Esempio OK1DFC + parabola 1,9 m** (f/D 0,35) per Bill KB2SA in `examples/septum_ok1dfc_1900`: macro CST, campo lontano per ANTC, S11/S21 e G/T vs elevazione. Guadagno 25,7 dBi, isolamento 15,6 dB con la parabola (29,5 dB feed da solo).
 - **🌀 Feed septum** (nuova scheda): OK1DFC a guida quadrata, septum con choke tondo W1GHZ e OM6AA a guida tonda, a 23, 13, 9 e 6 cm. Due connettori N o SMA, uno per RHCP e uno per LHCP, senza ibrido.
@@ -29,6 +34,11 @@
 - **Misure vs simulazione**: S11, diagramma di radiazione, Sole e cielo freddo (flusso RSTN 1415, 2695 e 4995 MHz) e guida alla taratura di feed e choke.
 
 ### 🇬🇧 What's new
+- **New name: FeedLab LSCX** (formerly FeedLab LSC), with the new «LSCX» icon. If you have FeedLab LSC, install over it: same folder, and settings, projects and simulations stay where they are.
+- **3 cm band (10368 MHz)**, and free frequency up to 10500 MHz. On 10 GHz the program **works like FeedLab**: FeedLab's feeds appear (W2IMU OE2IGL, Large W2IMU, Skobelev, Pickett-Potter, Axial Corrugated CT1DMK/OE2IGL, Dual-Flare IZ0JNY, coffee-can, VE4MA, Chaparral), **only** on this band.
+- **Feed output on 10 GHz: WR-90 or WR-75**, as in FeedLab 1.1.0 (no SMA or N). **🔩 Feed + plate assembly** and **🔲 WR plate** tabs (λ/4 matching plate, screws, holes, production check), CNC outer profile, plate drawing and STEP/STL, **CNC price estimate and online CNC workshops** as in FeedLab 1.1.0. The 🔌 Coaxial input and 🌀 Septum feed tabs stay on the 23–6 cm bands.
+- **W2IMU OE2IGL on deep dishes** (f/D below 0.55): the program used to stop with an error, now the horn is designed for f/D 0.55 with a warning.
+- **Sun measurements**: solar flux interpolated also from RSTN 8800 MHz (for 10 GHz).
 - **Better OM6AA**: probe optimised with openEMS, in-band match from −11.8 to −18.4 dB (±2.5 %). **OK1DFC**: probe 41.8 mm from the back, 42.5 mm long (−21 dB in band).
 - **OK1DFC + 1.9 m dish example** (f/D 0.35) for Bill KB2SA in `examples/septum_ok1dfc_1900`: CST macro, far field for ANTC, S11/S21 and G/T against elevation. Gain 25.7 dBi, isolation 15.6 dB with the dish (29.5 dB for the feed alone).
 - **🌀 Septum feed** (new tab): OK1DFC square guide, W1GHZ septum with round choke and OM6AA round guide, for 23, 13, 9 and 6 cm. Two N or SMA connectors, one for RHCP and one for LHCP, no hybrid.

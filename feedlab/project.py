@@ -71,7 +71,7 @@ def build(S, geo, fd_design: float, with_sweep: bool = True) -> dict:
                                "surface": d.surface, "mesh_mm": d.mesh_mm, "wire_mm": d.wire_mm, "rms_mm": d.rms_mm,
                                "block_mm": d.block_mm, "mesh_kind": getattr(d, "mesh_kind", "square"),
                                "mesh_dims": getattr(d, "mesh_dims", None)},
-                      "feed_name": i18n.tr(geometry.FEED_TYPES.get(kind, kind)), "scenario": sc_d,
+                      "feed_name": i18n.tr(geometry.feed_name(kind)), "scenario": sc_d,
                       "fd_design_used": fd_design}}
     out["geometry"] = {"params": {k: v for k, v in geo.params.items() if isinstance(v, (int, float, str))},
                        "length_mm": geo.length, "aperture_diam_mm": 2 * getattr(geo, "r_aperture", 0.0),
@@ -119,7 +119,7 @@ def plate_obj(S, f):
                                 plate_t=mu.get("plate_t"), plate_head=mu.get("plate_head", "allen"),
                                 plate_tap=bool(mu.get("plate_tap")), outer_mm=mu.get("outer_mm"), outer_r=mu.get("outer_r", 0.0),
                                 plate_hole_dia=mu.get("plate_hole_dia"), plate_cb_dia=mu.get("plate_cb_dia"),
-                                plate_cb_depth=mu.get("plate_cb_depth"))
+                                plate_cb_depth=mu.get("plate_cb_depth"), guide_screw=mu.get("guide_screw"))
 
 
 def plate_of(S, f):
@@ -257,14 +257,14 @@ def _seed_widgets(S) -> None:
 
 
 class ProjectRefused(ValueError):
-    """A project file that FeedLab LSC cannot open; message() says why, in the interface language."""
+    """A project file that FeedLab LSCX cannot open; message() says why, in the interface language."""
 
     def message(self, lang: str | None = None) -> str:       # pragma: no cover - overridden
         return str(self)
 
 
 class OutOfBandError(ProjectRefused):
-    """Project made for a frequency outside 1.2-9.5 GHz (a FeedLab 10-134 GHz project)."""
+    """Project made for a frequency outside 1.2-10.5 GHz (a FeedLab 24-134 GHz project)."""
 
     def __init__(self, f_ghz: float):
         self.f_ghz = f_ghz
@@ -272,7 +272,7 @@ class OutOfBandError(ProjectRefused):
 
     def message(self, lang: str | None = None) -> str:
         from .waveguide import F_MAX_GHZ, F_MIN_GHZ
-        return i18n.tr("Questo progetto è a {f:g} GHz, fuori dalle bande di FeedLab LSC ({a:g}–{b:g} GHz): è un "
+        return i18n.tr("Questo progetto è a {f:g} GHz, fuori dalle bande di FeedLab LSCX ({a:g}–{b:g} GHz): è un "
                        "progetto di FeedLab, aprilo con FeedLab.", lang).format(f=self.f_ghz, a=F_MIN_GHZ, b=F_MAX_GHZ)
 
 
@@ -284,21 +284,23 @@ def band_check(f_ghz) -> None:
 
 
 class RetiredFeedError(ProjectRefused):
-    """Project file made with a feed type that is not in FeedLab LSC's list (geometry.RETIRED_FEED_TYPES)."""
+    """Project file made with a feed type that is not in FeedLab LSCX's list (geometry.RETIRED_FEED_TYPES)."""
 
     def __init__(self, kind: str):
-        from .geometry import RETIRED_FEED_TYPES
-        self.kind, self.name = kind, RETIRED_FEED_TYPES[kind]
+        from .geometry import feed_name
+        self.kind, self.name = kind, feed_name(kind)
         super().__init__(self.message())
 
     def message(self, lang: str | None = None) -> str:
-        return i18n.tr("Il feed «{name}» non è nella lista dei feed di FeedLab LSC: questo progetto non si può "
+        return i18n.tr("Il feed «{name}» non è nella lista dei feed di FeedLab LSCX: questo progetto non si può "
                        "aprire. Scegli un altro feed nella scheda Progetto feed.", lang).format(name=i18n.tr(self.name, lang))
 
 
-def retired_check(kind) -> None:
-    from .geometry import RETIRED_FEED_TYPES
-    if kind in RETIRED_FEED_TYPES:
+def retired_check(kind, f_ghz=None) -> None:
+    """Refuse a feed the band does not offer: a retired one, or one of FeedLab's 3 cm feeds on 23-6 cm."""
+    from .geometry import FEED_TYPES_X, RETIRED_FEED_TYPES, feed_types
+    if kind in RETIRED_FEED_TYPES and kind not in feed_types(f_ghz) or \
+            kind in FEED_TYPES_X and kind not in feed_types(f_ghz):
         raise RetiredFeedError(kind)
 
 
@@ -310,7 +312,7 @@ def apply(S, p: dict) -> None:
     i = p["inputs"]
     d = i["dish"]
     band_check(i["f_ghz"])                # before touching the session: the open design stays as it is
-    retired_check(i.get("feed_kind"))
+    retired_check(i.get("feed_kind"), i["f_ghz"])
     reset_design(S)
     S["dish"] = Dish(d["kind"], d["D_mm"], d["fD"], d.get("f_mm"), d.get("note", ""), d.get("surface", "solid"),
                      d.get("mesh_mm"), d.get("wire_mm"), d.get("rms_mm"), d.get("block_mm"),

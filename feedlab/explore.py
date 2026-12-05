@@ -72,7 +72,7 @@ class Scenario:
     feedline_loss_db: float = 0.0   # loss between feed and LNA/PA
     offset_spill_ground_frac: float = 0.25   # offset feed points to the sky: small part of spillover sees ground
     material: str = "Ottone CuZn39Pb3"
-    # FeedLab LSC receive chain (feedlab.rxchain): mesh dish, feed support struts, isolation between two probes
+    # FeedLab LSCX receive chain (feedlab.rxchain): mesh dish, feed support struts, isolation between two probes
     mesh_mm: float | None = None
     wire_mm: float | None = None
     struts_n: int = 0
@@ -181,7 +181,7 @@ def _t_ant(sc: Scenario, pat, f_ghz: float, spill: float, leak: float, struts, e
 
 
 def elevation_curve(kind: str, f_ghz: float, sc: Scenario, geo, pat: patterns.Pattern, elevs) -> tuple[Result, list]:
-    """FeedLab LSC: the dish performance at sc.elev_deg and T antenna, Tsys and G/T against elevation (fast model:
+    """FeedLab LSCX: the dish performance at sc.elev_deg and T antenna, Tsys and G/T against elevation (fast model:
     the feed pattern on the dish, sky above the horizon, ground at t_ground below). The gain does not change with
     elevation, only the noise: so one efficiency computation serves the whole curve."""
     base = performance(kind, f_ghz, sc, geo, pat)

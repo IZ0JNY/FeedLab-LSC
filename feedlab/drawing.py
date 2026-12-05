@@ -12,7 +12,7 @@ import matplotlib.pyplot as plt
 from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.patches import Polygon, Rectangle
 
-from .geometry import CHOKE_KINDS, CORRUGATED_KINDS, FEED_TYPES, FeedGeometry, short_title, RectHornGeometry, wall_features
+from .geometry import CHOKE_KINDS, CORRUGATED_KINDS, FeedGeometry, feed_name, short_title, RectHornGeometry, wall_features
 
 
 def tolerance_mm(f_ghz: float) -> float:
@@ -116,7 +116,7 @@ def _title_block(fig, geo, title, material, sheet):
             ("Materiale", material), ("Tolleranze generali", f"±{general_tolerance(geo.f_ghz):g} mm  (Ø interni: precisione λ/100)"),
             ("Tolleranze fori", HOLE_TOLERANCES),
             ("Quote", "mm  —  z = 0 faccia flangia d'ingresso"),
-            ("Data / Foglio", f"{_dt.date.today().isoformat()}  —  {sheet}"), ("Generato da", "FeedLab LSC")]
+            ("Data / Foglio", f"{_dt.date.today().isoformat()}  —  {sheet}"), ("Generato da", "FeedLab LSCX")]
     # translate whole texts first, then wrap (a wrapped line would no longer match the translation)
     cells = [(i18n.tr(k), textwrap.wrap(i18n.tr(str(v)), 52) or [""]) for k, v in rows]
     n_lines = sum(len(v) for _, v in cells)
@@ -273,7 +273,7 @@ def drawing_pdf(geo, path: str | Path, material: str = "Ottone CuZn39Pb3 / Al 60
     """tolerances: rows from tolerance.analyse(...).critical — printed as a table of the tolerance each
     critical dimension needs (the general tolerance applies to all the others)."""
     path = Path(path)
-    title = title or short_title(FEED_TYPES.get(geo.kind, geo.kind), geo.f_ghz)
+    title = title or short_title(feed_name(geo.kind), geo.f_ghz)
     from . import i18n
     # Axial Corrugated: sheet 1 = half-section at double scale, sheet 2 = whole section
     views = [True, False] if geo.kind in CORRUGATED_KINDS else [False]
@@ -362,7 +362,7 @@ def _probe_flange_makers(lau) -> str:
 
 
 def _coax_sheet(geo, title, material, sheet):
-    """FeedLab LSC: drilling of the input guide for the N/SMA connector(s): side view of the input tube with the
+    """FeedLab LSCX: drilling of the input guide for the N/SMA connector(s): side view of the input tube with the
     centre hole and the 4 fixing holes of each connector, quoted from the base, and the hole table."""
     from matplotlib.patches import Circle, Rectangle
     from . import i18n
@@ -469,8 +469,10 @@ def _flange_sheet(geo, mnt, title, material, sheet="2/2"):
     size = f"□ {side:.2f} × {side:.2f}" if side else f"Ø{2 * R:.2f}"
     pol = T("verticale" if mnt.polarization == "V" else "orizzontale")
     from .flanges import role_legend
-    ax.set_title(T("Flangia d'ingresso: vista dalla faccia z = 0 ({size}, spessore {t:.2f} mm)", size=size,
-                   t=geo.params["flange_thickness"]) + "\n" +
+    ax.set_title((T("Flangia d'ingresso: vista dalla faccia z = 0 ({size}, fondo del cilindro pieno)", size=size)
+                  if geo.params.get("base_merged") else
+                  T("Flangia d'ingresso: vista dalla faccia z = 0 ({size}, spessore {t:.2f} mm)", size=size,
+                    t=geo.params["flange_thickness"])) + "\n" +
                  T("lato largo della guida {wg} lungo x (polarizzazione {pol})", wg=mnt.flange.wg, pol=pol) + "\n" +
                  "\n".join(textwrap.wrap(role_legend(mnt.feed_holes, i18n.tr), 70)), fontsize=8)
     ax2 = fig.add_axes([0.58, 0.25, 0.4, 0.68]); ax2.set_axis_off()

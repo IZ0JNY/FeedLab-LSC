@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Ivan De Cesaris, IZ0JNY
-"""Tab «Feed septum» of FeedLab LSC (phase 2): OM6AA round septum, OK1DFC square septum, square septum with the
+"""Tab «Feed septum» of FeedLab LSCX (phase 2): OM6AA round septum, OK1DFC square septum, square septum with the
 W1GHZ round choke. Two coaxial ports (N or SMA): one RHCP, one LHCP, no hybrid.
 
 Design → 3D view → files to build it (septum DXF to cut, back plate, flat pattern of the guide, STEP, STL, PDF) →

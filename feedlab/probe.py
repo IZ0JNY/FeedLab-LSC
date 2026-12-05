@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Ivan De Cesaris, IZ0JNY
-"""Coaxial probe launcher for the circular input guide of the low-band feeds (FeedLab LSC, 1.2-6 GHz).
+"""Coaxial probe launcher for the circular input guide of the low-band feeds (FeedLab LSCX, 1.2-6 GHz).
 
 On 23/13/9/6 cm the feed is not screwed to a WR flange: a coaxial connector (N or SMA) on the wall of the
 circular guide carries a probe (a rod along a diameter) and the back of the guide is closed by a flat plate
@@ -166,7 +166,7 @@ TM01_CUTOFF = 2.4048                       # first root of J0
 
 
 def default_connector(f_ghz: float) -> str:
-    """N on 23, 13 and 9 cm (power, mechanical strength); SMA is offered too and is the usual choice on 6 cm."""
+    """N on 23, 13 and 9 cm (power, mechanical strength); SMA is offered too and is the usual choice on 6 cm (3 cm uses a WR guide, no probe)."""
     return "N" if f_ghz < 5.0 else "SMA"
 
 
@@ -236,6 +236,8 @@ def design(f_ghz: float, guide_diam: float, connector: str | None = None, ports:
     rod, fmax = con.rod_diam, con.f_max_ghz
     if f_ghz > fmax:
         warns.append(f"connettore {connector} non adatto a {f_ghz:g} GHz")
+    elif connector == "N" and f_ghz >= 9.5:          # near 10 GHz (free frequency): N works up to 11 GHz, SMA is the usual choice
+        warns.append(f"connettore N al limite a {f_ghz:g} GHz (va fino a {fmax:g} GHz): meglio SMA")
     zs = [lg / 4] if ports == 1 else [lg / 4, 3 * lg / 4]
     pl = probe_len if probe_len is not None else PROBE_LEN_LAMBDA * lam
     if pl >= guide_diam / 2:
