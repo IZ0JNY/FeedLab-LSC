@@ -153,6 +153,7 @@ def render(st, header: bool = True) -> None:
         st.header("ℹ️ Credits")
     st.markdown(f"**FeedLab LSCX — feed per parabole a 23, 13, 9, 6 e 3 cm**  \n"
                 f"Versione **{__version__}**")
+    st.caption("Il nome **LSCX** viene dalle bande IEEE: **L** (1–2 GHz: 23 cm), **S** (2–4 GHz: 13 e 9 cm), **C** (4–8 GHz: 6 cm), **X** (8–12 GHz: 3 cm).")
     st.markdown(f"Software sviluppato da **{AUTHOR}**  \n"
                 f"✉️ [{EMAIL}](mailto:{EMAIL}) · GitHub: [{REPO.split('//')[1]}]({REPO})")
     from . import donate, i18n

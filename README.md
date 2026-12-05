@@ -4,7 +4,7 @@
 
 Software per **progettare e simulare illuminatori (feed) per parabole EME sulle bande L, S, C e X: 23, 13, 9, 6 e 3 cm
 (1,2–10,5 GHz)**. Dal 5/12/2026 si chiama **FeedLab LSCX** (prima FeedLab LSC): la X è la banda dei **3 cm (10368 MHz)**,
-dove il programma lavora **come FeedLab**. È la versione di [FeedLab](https://github.com/IZ0JNY/FeedLab) (10–134 GHz) per le bande basse: progetto
+dove il programma lavora **come FeedLab**. Il nome **LSCX** viene dalle bande IEEE: **L** (1–2 GHz: 23 cm), **S** (2–4 GHz: 13 e 9 cm), **C** (4–8 GHz: 6 cm), **X** (8–12 GHz: 3 cm). È la versione di [FeedLab](https://github.com/IZ0JNY/FeedLab) (10–134 GHz) per le bande basse: progetto
 separato, con versioni, release, installer e cartella di installazione propri, così i due programmi convivono sullo
 stesso PC. Piano di lavoro, bande, feed e fasi in [`PIANO_LSC.md`](PIANO_LSC.md).
 

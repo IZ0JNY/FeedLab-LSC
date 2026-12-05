@@ -10,7 +10,8 @@
 - **Uscita del feed a 10 GHz: WR-90 o WR-75**, come FeedLab 1.1.0 (niente SMA né N). Schede **🔩 Montaggio feed + piastrina** e **🔲 Piastrina WR** (piastrina λ/4 di adattamento, viti, fori, controllo di produzione), lavorazione CNC dell'esterno, disegno e STEP/STL della piastrina, **stima del prezzo CNC e officine CNC online** come in FeedLab 1.1.0. Le schede 🔌 Ingresso coassiale e 🌀 Feed septum restano alle bande 23–6 cm.
 - **W2IMU OE2IGL su parabole profonde** (f/D sotto 0,55): prima il programma si bloccava, ora la tromba è calcolata per f/D 0,55 con un avviso.
 - **Misure col Sole**: flusso solare interpolato anche da RSTN 8800 MHz (per i 10 GHz).
-- **Cambiando frequenza** nella barra laterale, da qualsiasi scheda, il programma torna alla **🧭 Procedura guidata**.
+- **Frequenza del progetto bloccata**: scelto il feed, un cambio di banda nella barra laterale viene rifiutato con un avviso; con «🧭 Ricomincia dalla procedura guidata» si passa alla nuova frequenza e si riparte dalla procedura.
+- Il nome **LSCX** viene dalle bande IEEE L, S, C e X (scritto nella barra laterale e nei Credits).
 - La scheda **Ingresso coassiale** ha come icona un connettore SMA.
 - **OM6AA migliorato**: sonda ottimizzata con openEMS, adattamento in banda da −11,8 a −18,4 dB (±2,5 %). **OK1DFC**: sonda a 41,8 mm dal fondo, lunga 42,5 mm (−21 dB in banda).
 - **Esempio OK1DFC + parabola 1,9 m** (f/D 0,35) per Bill KB2SA in `examples/septum_ok1dfc_1900`: macro CST, campo lontano per ANTC, S11/S21 e G/T vs elevazione. Guadagno 25,7 dBi, isolamento 15,6 dB con la parabola (29,5 dB feed da solo).
@@ -41,7 +42,8 @@
 - **Feed output on 10 GHz: WR-90 or WR-75**, as in FeedLab 1.1.0 (no SMA or N). **🔩 Feed + plate assembly** and **🔲 WR plate** tabs (λ/4 matching plate, screws, holes, production check), CNC outer profile, plate drawing and STEP/STL, **CNC price estimate and online CNC workshops** as in FeedLab 1.1.0. The 🔌 Coaxial input and 🌀 Septum feed tabs stay on the 23–6 cm bands.
 - **W2IMU OE2IGL on deep dishes** (f/D below 0.55): the program used to stop with an error, now the horn is designed for f/D 0.55 with a warning.
 - **Sun measurements**: solar flux interpolated also from RSTN 8800 MHz (for 10 GHz).
-- **Changing the frequency** in the sidebar, from any tab, takes you back to the **🧭 Guided procedure**.
+- **Project frequency locked**: once the feed is chosen, a band change in the sidebar is refused with a warning; «🧭 Start again from the guided procedure» moves to the new frequency and starts the procedure again.
+- The name **LSCX** comes from the IEEE L, S, C and X bands (shown in the sidebar and in the Credits).
 - The **Coaxial input** tab now has an SMA connector as its icon.
 - **Better OM6AA**: probe optimised with openEMS, in-band match from −11.8 to −18.4 dB (±2.5 %). **OK1DFC**: probe 41.8 mm from the back, 42.5 mm long (−21 dB in band).
 - **OK1DFC + 1.9 m dish example** (f/D 0.35) for Bill KB2SA in `examples/septum_ok1dfc_1900`: CST macro, far field for ANTC, S11/S21 and G/T against elevation. Gain 25.7 dBi, isolation 15.6 dB with the dish (29.5 dB for the feed alone).

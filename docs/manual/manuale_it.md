@@ -5,7 +5,7 @@ Versione {VERSION} · Software progettato da Ivan De Cesaris, IZ0JNY
 
 ## 1. Benvenuto in FeedLab LSCX
 
-FeedLab LSCX progetta il **feed** (l'illuminatore che sta nel fuoco della parabola) per le bande radioamatoriali basse delle microonde, dove si fa quasi tutto l'EME: **23 cm, 13 cm, 9 cm e 6 cm**, più una **frequenza libera da 1200 a 10500 MHz**, e dalla versione 0.4.0 anche i **3 cm (10368 MHz)**, dove lavora come FeedLab 1.1.0 (vedi 1.5). Fino alla 0.3.1 si chiamava **FeedLab LSC**. È la versione per le bande L, S, C e X di FeedLab (che copre 10–134 GHz): stesso metodo, ma feed, parabole, costruzione e simulazioni pensati per queste lunghezze d'onda, dove la parabola è grande, spesso a rete, e il feed è fatto di tubo e lamiera con un connettore N o SMA.
+FeedLab LSCX progetta il **feed** (l'illuminatore che sta nel fuoco della parabola) per le bande radioamatoriali basse delle microonde, dove si fa quasi tutto l'EME: **23 cm, 13 cm, 9 cm e 6 cm**, più una **frequenza libera da 1200 a 10500 MHz**, e dalla versione 0.4.0 anche i **3 cm (10368 MHz)**, dove lavora come FeedLab 1.1.0 (vedi 1.5). Fino alla 0.3.1 si chiamava **FeedLab LSC**. È la versione per le bande L, S, C e X di FeedLab (che copre 10–134 GHz): stesso metodo, ma feed, parabole, costruzione e simulazioni pensati per queste lunghezze d'onda, dove la parabola è grande, spesso a rete, e il feed è fatto di tubo e lamiera con un connettore N o SMA. Il nome **LSCX** viene dalle bande IEEE: **L** (1–2 GHz: 23 cm), **S** (2–4 GHz: 13 e 9 cm), **C** (4–8 GHz: 6 cm), **X** (8–12 GHz: 3 cm).
 
 Il programma mette insieme le regole di progetto pubblicate (W1GHZ, VE4MA, WD5AGO, KB2SA, OE2IGL), un simulatore rapido che risponde in pochi secondi e, quando serve, **openEMS**, un simulatore full-wave gratuito che FeedLab LSCX installa e pilota da solo. Per chi usa **CST Studio Suite** prepara anche la macro con feed e parabola.
 
@@ -54,7 +54,7 @@ Il programma mette insieme le regole di progetto pubblicate (W1GHZ, VE4MA, WD5AG
 | **0.2.0** | **frequenza libera 1200–9500 MHz**; **feed + parabola nello stesso modello** openEMS e CST (metodo di Bill KB2SA); **T antenna e G/T in funzione dell'elevazione** col codice ANTC; esempio completo KB2SA 1,9 m |
 | **0.2.1** (5/12/2026) | connettore **«Altra»** con lettura del datasheet (PDF o immagine) e disegno quotato N/SMA, 3D del connettore montato con vista esplosa; appoggio della flangia (a mano, adattatore a sella, zona spianata); **quattro tipi di rete** con un piccolo 3D quotato; **stima del prezzo** e **officine online** con pacchetto STEP + DXF + CSV; misure delle parabole **in cm**; **elevazione di lavoro unica**, 3D di parabola e feed inclinato e script openEMS/CST generati per quell'elevazione; bibliografia per 23–6 cm |
 | **0.3.0–0.3.1** | **🌀 Feed septum** OK1DFC, W1GHZ con choke e OM6AA, due connettori RHCP/LHCP, disegni del setto e dello sviluppo della lamiera, simulazioni openEMS a 2 porte |
-| **0.4.0** (5/12/2026) | nuovo nome **FeedLab LSCX**; banda dei **3 cm (10368 MHz)** dove il programma lavora come FeedLab 1.1.0: feed di FeedLab, uscita **WR-90 o WR-75**, piastrina λ/4, montaggio, file e stima CNC, officine CNC; cambiando frequenza si torna alla Procedura guidata; icona SMA per Ingresso coassiale |
+| **0.4.0** (5/12/2026) | nuovo nome **FeedLab LSCX**; banda dei **3 cm (10368 MHz)** dove il programma lavora come FeedLab 1.1.0: feed di FeedLab, uscita **WR-90 o WR-75**, piastrina λ/4, montaggio, file e stima CNC, officine CNC; frequenza del progetto bloccata (per cambiarla si riparte dalla Procedura guidata); icona SMA per Ingresso coassiale |
 
 ### 1.5 I 3 cm (10 GHz): FeedLab LSCX lavora come FeedLab
 
@@ -255,9 +255,9 @@ La finestra ha la **barra laterale** a sinistra e le **schede** in alto, da usar
 
 | Campo | Cos'è | Note |
 |---|---|---|
-| **📡 FeedLab LSCX {VERSION}** | nome e versione | citala quando segnali un problema |
-| **Banda** | frequenza di lavoro | **1296 MHz (23 cm)**, **2320 MHz (13 cm)**, **2304 MHz (13 cm, USA)**, **3400 MHz (9 cm)**, **5760 MHz (6 cm)**, oppure **Altra frequenza…** |
-| **Frequenza (MHz)** | compare con «Altra frequenza…» | **1200–9500 MHz**, per esempio 8400 MHz |
+| **📡 FeedLab LSCX {VERSION}** | nome e versione | citala quando segnali un problema; LSCX = bande IEEE L, S, C, X |
+| **Banda** | frequenza di lavoro | **1296 MHz (23 cm)**, **2320 MHz (13 cm)**, **2304 MHz (13 cm, USA)**, **3400 MHz (9 cm)**, **5760 MHz (6 cm)**, **10368 MHz (3 cm)**, oppure **Altra frequenza…**. Scelto il feed, la frequenza del progetto resta **bloccata**: un cambio viene rifiutato con un avviso e, per cambiarla, si preme **🧭 Ricomincia dalla procedura guidata** (il feed scelto si perde) |
+| **Frequenza (MHz)** | compare con «Altra frequenza…» | **1200–10500 MHz**, per esempio 8400 MHz |
 | **λ** | lunghezza d'onda nello spazio libero, in cm | tutti i valori «in λ» si riferiscono a questa |
 | **Parabola / Feed** | riepilogo della parabola (tipo, D in cm, f/D, angolo di apertura) e del feed scelto | compaiono dopo la scelta |
 | **ℹ️ Informazioni sui materiali** | tabella di confronto dei materiali | §4.3 |

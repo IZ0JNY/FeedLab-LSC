@@ -144,11 +144,16 @@ def test_3cm_works_like_feedlab(isolated):
     at.radio(key="x_out").set_value("WR-75").run()
     assert not at.exception, _errors(at)
     assert at.session_state["wr_wg"] == "WR-75"
-    # back to 23 cm: LSC feeds and coaxial input, the 3 cm feed is not kept
+    # the project's frequency is locked (Ivan 5/12/2026): 23 cm is refused, the warning offers the procedure again
     b = next(s for s in at.selectbox if s.label == "Banda")
     b.select(next(o for o in b.options if o.startswith("1296"))).run()
     assert not at.exception, _errors(at)
-    assert at.session_state["feed_kind"] is None
+    assert at.session_state["f_ghz"] == 10.368 and at.session_state["feed_kind"] == "axial_corrugated"
+    assert any("bloccata" in w.value for w in at.sidebar.warning)
+    next(x for x in at.button if x.label.startswith("🧭 Ricomincia")).click().run()
+    assert not at.exception, _errors(at)
+    # back to 23 cm: LSC feeds and coaxial input, the 3 cm feed is not kept
+    assert at.session_state["f_ghz"] == 1.296 and at.session_state["feed_kind"] is None
     tabs = [t.label for t in at.tabs]
     assert "Ingresso coassiale" in tabs and "🌀 Feed septum" in tabs and "🔲 Piastrina WR" not in tabs
 
@@ -333,9 +338,9 @@ def test_project_outputs_saved_to_output_folder(isolated, monkeypatch):
 
 
 def test_band_change_after_opening_a_project_redesigns_the_feed(isolated, monkeypatch):
-    """A 23 cm project opened, then 6 cm chosen: the 23 cm dimensions must not stay with the new frequency
-    (Ivan: you could not tell whether the dimensions came from the project or from the band). The sidebar says
-    where the dimensions come from, and after the band change that they were recomputed."""
+    """A 23 cm project opened, then 6 cm chosen: the project's frequency is locked (Ivan 5/12/2026), so the change
+    is refused and the project stays as it is; starting again from the procedure takes 6 cm, and the 23 cm
+    dimensions never stay with the new frequency."""
     from feedlab import geometry, wizard
     at = AppTest.from_file(str(ROOT / "feedlab_main.py"), default_timeout=600)
     at.run()
@@ -349,9 +354,14 @@ def test_band_change_after_opening_a_project_redesigns_the_feed(isolated, monkey
     b.select(next(o for o in b.options if o.startswith("5760"))).run()
     assert not at.exception, _errors(at)
     ss = at.session_state
-    assert ss["f_ghz"] == 5.76 and ss["overrides"] == {} and not ss["wall"]
+    assert ss["f_ghz"] == 1.296 and ss["overrides"] == {"w2imu": over}
+    assert any("bloccata" in w.value and "5760" in w.value for w in at.warning)
+    next(x for x in at.button if x.label.startswith("🧭 Ricomincia")).click().run()
+    assert not at.exception, _errors(at)
+    ss = at.session_state
+    assert ss["f_ghz"] == 5.76 and ss["overrides"] == {} and not ss["wall"] and ss["feed_kind"] is None
     assert not any("Quote dal progetto aperto" in i.value for i in at.info)
-    assert any("progetto scaricato, quote ricalcolate per 5.76 GHz" in w.value for w in at.warning)
+    assert not any("bloccata" in w.value for w in at.warning)
 
 
 def test_project_from_feedlab_out_of_band_is_refused(isolated, monkeypatch):

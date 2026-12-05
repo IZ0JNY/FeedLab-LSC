@@ -5,7 +5,7 @@ Versione {VERSION} · Software progettato da Ivan De Cesaris, IZ0JNY
 
 ## 1. Cos'è FeedLab LSCX
 
-FeedLab LSCX progetta il **feed (illuminatore) della tua parabola** per le bande EME e microonde basse: **23 cm (1296 MHz), 13 cm (2320 e 2304 MHz), 9 cm (3400 MHz) e 6 cm (5760 MHz)**, oppure una **frequenza libera da 1200 a 10500 MHz**, e **3 cm (10368 MHz)**, dove il programma lavora come FeedLab. Fino alla 0.3.1 si chiamava FeedLab LSC. Dalla parabola che hai in giardino arriva al feed finito: quote, disegno PDF, modello STEP e STL, fori del connettore, prezzo indicativo e officine online, e infine la verifica full-wave di **feed e parabola insieme** con openEMS (gratuito) o CST, con il **G/T in funzione dell'elevazione**.
+FeedLab LSCX progetta il **feed (illuminatore) della tua parabola** per le bande EME e microonde basse: **23 cm (1296 MHz), 13 cm (2320 e 2304 MHz), 9 cm (3400 MHz) e 6 cm (5760 MHz)**, oppure una **frequenza libera da 1200 a 10500 MHz**, e **3 cm (10368 MHz)**, dove il programma lavora come FeedLab. Fino alla 0.3.1 si chiamava FeedLab LSC. Il nome **LSCX** viene dalle bande IEEE: **L** (1–2 GHz: 23 cm), **S** (2–4 GHz: 13 e 9 cm), **C** (4–8 GHz: 6 cm), **X** (8–12 GHz: 3 cm). Dalla parabola che hai in giardino arriva al feed finito: quote, disegno PDF, modello STEP e STL, fori del connettore, prezzo indicativo e officine online, e infine la verifica full-wave di **feed e parabola insieme** con openEMS (gratuito) o CST, con il **G/T in funzione dell'elevazione**.
 
 In breve:
 

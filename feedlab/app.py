@@ -897,9 +897,48 @@ def _coax_icon_css(keys):
 
 
 def _goto_wizard():
-    """A new frequency chosen in the sidebar, from any tab: the page goes back to 🧭 Procedura guidata (Ivan,
-    5/12/2026), where the feed is chosen again for that band."""
+    """Shows 🧭 Procedura guidata in the browser at the next run (_goto_wizard_js)."""
     S["_goto_wizard"] = S.get("_goto_wizard_n", 0) + 1
+
+
+_OTHER_F = "Altra frequenza…"
+NAME_LSCX = "Il nome **LSCX** viene dalle bande IEEE: **L** (1–2 GHz: 23 cm), **S** (2–4 GHz: 13 e 9 cm), **C** (4–8 GHz: 6 cm), **X** (8–12 GHz: 3 cm)."   # Ivan 5/12/2026: «scriviamolo nelle info, bande IEEE»
+
+
+def _freq_label(band, mhz):
+    return f"{mhz:.1f} MHz" if band == _OTHER_F and mhz is not None else str(band)
+
+
+def _freq_changed():
+    """Band or free frequency changed in the sidebar. Once the procedure has given a project (a feed is chosen) its
+    frequency stays locked (Ivan 5/12/2026): the change is refused, the project keeps its frequency and the sidebar
+    says to start again from 🧭 Procedura guidata. Without a project the new frequency is taken and the page goes
+    to the procedure."""
+    lock = S.get("f_lock")
+    if lock and S.get("feed_kind"):
+        band, mhz = S.get("band_sel"), S.get("f_other_mhz")
+        if band != lock["band"] or (band == _OTHER_F and mhz != lock["mhz"]):
+            S["_freq_refused"] = {"band": band, "mhz": mhz}
+            S["band_sel"] = lock["band"]
+            if lock["mhz"] is not None:
+                S["f_other_mhz"] = lock["mhz"]
+            return
+    S.pop("_freq_refused", None)
+    _goto_wizard()
+
+
+def _restart_wizard():
+    """«Ricomincia dalla procedura guidata»: the project is dropped (feed type), the frequency asked for is taken
+    and the page goes to 🧭 Procedura guidata."""
+    req = S.pop("_freq_refused", None) or {}
+    S.feed_kind = None
+    S.pop("f_lock", None)
+    S.pop("proj_loaded", None)
+    if req.get("band") is not None or "band" in req:
+        S["band_sel"] = req.get("band")
+        if req.get("mhz") is not None:
+            S["f_other_mhz"] = req["mhz"]
+    _goto_wizard()
 
 
 def _goto_wizard_js():
@@ -927,19 +966,32 @@ with st.sidebar:
     st.title(f"📡 FeedLab LSCX {feedlab.__version__}")
     st.subheader("Progettazione di feed per parabole a 23, 13, 9, 6 e 3 cm")
     st.caption("1,2–10,5 GHz · Software progettato da Ivan IZ0JNY")
-    _bands = list(BANDS) + ["Altra frequenza…"]
+    st.caption("LSCX = bande IEEE L, S, C, X", help=NAME_LSCX)
+    _bands = list(BANDS) + [_OTHER_F]
     band = st.selectbox("Banda", _bands, index=None, placeholder="Seleziona frequenza", key="band_sel",
-                        on_change=_goto_wizard)
+                        on_change=_freq_changed)
     if band is None:
         S.f_ghz = None
     elif band == "Altra frequenza…":
         # any frequency 1200-10500 MHz, also a non-standard one (Ivan: «tipo 8400 MHz»)
         S.f_ghz = st.number_input("Frequenza (MHz)", F_MIN_GHZ * 1000, F_MAX_GHZ * 1000,
-                                  float(S.get("f_other_mhz") or 1296.0), 1.0, format="%.1f", key="f_other_mhz", on_change=_goto_wizard,
+                                  float(S.get("f_other_mhz") or 1296.0), 1.0, format="%.1f", key="f_other_mhz", on_change=_freq_changed,
                                   help="qualsiasi frequenza da 1200 a 10500 MHz, anche fuori dalle bande "
                                        "(es. 8400 MHz); da 10000 MHz il programma lavora come FeedLab") / 1000.0
     else:
         S.f_ghz = BANDS[band]
+    if S.get("_freq_refused"):
+        _rq = S["_freq_refused"]
+        st.warning(_T("La frequenza del progetto è bloccata: resta {f}. Per passare a {n} riparti dalla Procedura "
+                      "guidata (il feed scelto si perde).", f=_freq_label(band, S.get("f_other_mhz")),
+                      n=_freq_label(_rq.get("band") or "—", _rq.get("mhz"))))
+        st.button("🧭 Ricomincia dalla procedura guidata", on_click=_restart_wizard, width="stretch")
+        st.button("Tieni questa frequenza", on_click=lambda: S.pop("_freq_refused", None), width="stretch")
+    # the frequency of a project (feed chosen) is locked; without a feed it can change freely
+    if S.get("feed_kind") and S.f_ghz:
+        S["f_lock"] = {"band": band, "mhz": S.get("f_other_mhz") if band == _OTHER_F else None}
+    else:
+        S.pop("f_lock", None)
     _X = is_x_band(S.f_ghz)       # 3 cm: FeedLab mode (Ivan 5/12/2026), only for that band
     if S.get("feed_kind") and S.f_ghz and S.feed_kind not in geometry.feed_types(S.f_ghz):
         S.feed_kind = None                           # FeedLab's feeds only on 3 cm, the LSC ones only on 23-6 cm
