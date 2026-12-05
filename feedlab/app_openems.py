@@ -351,18 +351,95 @@ def dish_option(S, geo, dish, key: str = "oems_dish", default: bool = False) -> 
                              "l'analisi rapida."))
     notes.append(i18n.tr("Il feed resta a piena risoluzione; nell'aria e sulla parabola vale «Celle per λ in aria»."))
     st.caption(" ".join(notes))
-    with st.expander("🧊 Modello 3D: parabola + feed", expanded=True):
-        from feedlab import dish_fullwave
+    with st.expander("🧊 Modello 3D: parabola + feed, all'elevazione di lavoro", expanded=True):
+        from feedlab import dish_fullwave, elevation
         _mesh = getattr(dish, "surface", "solid") == "mesh"
-        st.plotly_chart(dish_fullwave.model_figure(geo, pay, height=460, mesh_surface=_mesh), width="stretch",
-                        key=f"{key}_3d")
-        if _mesh:
-            st.caption(i18n.tr("In openEMS la rete è simulata come superficie piena; la perdita della rete (Otoshi) si "
-                               "aggiunge dopo nel G/T."))
+        c3, cp = st.columns([2.3, 1])
+        with cp:
+            elevation.prime(S, f"{key}_elev")
+            el = st.slider("Elevazione °", 0, 90, key=f"{key}_elev", on_change=elevation.changed, args=(S, f"{key}_elev"),
+                           help="l'elevazione di lavoro dell'antenna: inclina la parabola nel 3D ed è la stessa del "
+                                "Laboratorio, dei Risultati openEMS e degli script qui sotto (T antenna e G/T calcolati "
+                                "a questa elevazione col metodo ANTC di Bill KB2SA). Si salva nel progetto")
+            _elevation_panel(S, geo, dish, float(el))
+        c3.plotly_chart(dish_fullwave.model_figure(geo, pay, height=500, mesh_surface=_mesh, elev_deg=float(el)),
+                        width="stretch", key=f"{key}_3d")
         st.caption(i18n.tr("Il modello che va in simulazione: feed col fondo e le sonde, parabola, supporti e il fuoco "
-                           "(punto rosso). Per spostare il feed cambia «Posizione del feed»: + avvicina il fuoco alla "
-                           "parabola rispetto all'apertura, − lo porta dentro il feed."))
+                           "(punto rosso), sul palo all'elevazione scelta. In giallo il fascio principale; attorno al "
+                           "bordo lo spillover, la parte del lobo del feed che manca la parabola: in rosso dove guarda il "
+                           "terreno caldo (290 K), in azzurro dove guarda il cielo freddo. Alzando la parabola il fascio "
+                           "si allontana dall'orizzonte, ma col fuoco primario il feed guarda in basso e lo spillover "
+                           "vede sempre più terreno: per questo il G/T cala un poco verso lo zenit. Per spostare il feed "
+                           "cambia «Posizione del feed».")
+                   + (" " + i18n.tr("In openEMS la rete è simulata come superficie piena; la perdita della rete "
+                                    "(Otoshi) si aggiunge dopo nel G/T.") if _mesh else ""))
     return pay, both and two
+
+
+@_st.cache_data(show_spinner=False, max_entries=64)
+def _elev_curve_cached(key: tuple, _geo, sc_t: tuple):
+    """Fast model: dish performance and T antenna / G/T from 0 to 90° of elevation (2° steps)."""
+    from feedlab import explore, modematch
+    f = float(_geo.f_ghz)
+    r = modematch.simulate(_geo.staircase(wavelength_mm(f) / 20), [f], n_modes=10)
+    pat = modematch.aperture_pattern(r, 0, f, n_rho=28, n_phi=32, n_theta=181)
+    base, rows = explore.elevation_curve(_geo.kind, f, explore.Scenario(*sc_t), _geo, pat, list(range(0, 91, 2)))
+    return {"gain_dbi": base.gain_dbi, "eta": base.eta, "spill": base.spill, "rows": rows}
+
+
+def elevation_scenario(S, dish) -> dict:
+    """Receiver values for the elevation panel and the scripts: those of the Laboratory scenario (saved in the
+    project), typical ones when it was never opened."""
+    f = float(S.get("f_ghz") or 1.296)
+    from feedlab import elevation
+    sc = {"nf_db": 0.3 if f < 4 else 0.5, "line_loss_db": 0.1, "rms_mm": float(min(getattr(dish, "rms_mm", None) or 0.5, 3.0)),
+          "zenith_db": 0.05, **(S.get("lab_scenario") or {})}
+    sc["elev_deg"] = elevation.get(S)
+    return sc
+
+
+def _elevation_panel(S, geo, dish, el: float):
+    """Beside the 3D: T antenna, Tsys and G/T at the working elevation, and the G/T curve with that point."""
+    from feedlab import explore, noise, rxchain
+    sc = elevation_scenario(S, dish)
+    try:
+        scn = explore.Scenario(dish.kind, float(dish.D_mm), float(dish.fD), float(el), noise.receiver_temp(sc["nf_db"]),
+                               float(sc["zenith_db"]), 290.0, float(sc["rms_mm"]), float(sc["line_loss_db"]),
+                               material=S.get("material") or "Ottone CuZn39Pb3",
+                               **rxchain.extras(dish, S.get("rx_chain"), S.get("coax_ports") or 1))
+        k = (geo.kind, float(geo.f_ghz), tuple(map(tuple, geo.staircase(wavelength_mm(geo.f_ghz) / 20))),
+             geo.blockage_diameter())
+        cv = _elev_curve_cached(k, geo, tuple(scn.__dict__.values()))
+    except Exception:
+        _diag.log_exc("elevation panel")
+        st.caption(i18n.tr("Il modello rapido non riesce a calcolare questo feed: T antenna e G/T vengono dalla "
+                           "simulazione (scheda ④ Risultati)."))
+        return
+    rows = cv["rows"]
+    els = np.array([x["elev"] for x in rows])
+    ta = float(np.interp(el, els, [x["t_ant"] for x in rows]))
+    ts = float(np.interp(el, els, [x["t_sys"] for x in rows]))
+    gt = float(np.interp(el, els, [x["g_over_t_db"] for x in rows]))
+    c = st.columns(2)
+    c[0].metric("T antenna", f"{ta:.1f} K")
+    c[1].metric("Tsys", f"{ts:.1f} K", help=i18n.tr("NF {nf:.2f} dB, perdita linea {l:.2f} dB (scenario del "
+                                                     "Laboratorio)").format(nf=sc["nf_db"], l=sc["line_loss_db"]))
+    c = st.columns(2)
+    c[0].metric("G/T (dB/K)", f"{gt:.2f}")
+    c[1].metric("Guadagno", f"{cv['gain_dbi']:.2f} dBi", help=i18n.tr("η {e:.1f} %, non cambia con l'elevazione").format(
+        e=100 * cv["eta"]))
+    fig = go.Figure(go.Scatter(x=els, y=[x["g_over_t_db"] for x in rows], mode="lines", line=dict(color="#1c7ed6"),
+                               name="G/T", hovertemplate="%{x:.0f}° · %{y:.2f} dB/K<extra></extra>"))
+    fig.add_trace(go.Scatter(x=[el], y=[gt], mode="markers", marker=dict(size=11, color="#c92a2a",
+                                                                          line=dict(color="white", width=2)),
+                             hoverinfo="skip"))
+    fig.update_layout(height=190, margin=dict(l=0, r=8, t=6, b=0), showlegend=False,
+                      xaxis=dict(title=None, range=[0, 90], dtick=15, ticksuffix="°"),
+                      yaxis=dict(title="G/T dB/K", title_font_size=11))
+    st.plotly_chart(fig, width="stretch", config={"displayModeBar": False}, key=f"elev_gt_{id(dish)}")
+    st.caption(i18n.tr("Modello rapido (lobo del feed sulla parabola). Il valore di riferimento, col metodo ANTC sul "
+                       "lobo dell'antenna intera, lo danno lo script openEMS o la macro CST qui sotto, calcolati a "
+                       "{el:.0f}°, e la scheda ④ Risultati.").format(el=el))
 
 
 def _new_section(S, geo, dish):
@@ -599,7 +676,10 @@ def _dish_inputs(S, dish, geo):
         kind = c[0].selectbox("Tipo", ["offset", "prime"], index=0 if dish.kind == "offset" else 1, key="da_kind")
         D = 10.0 * c[1].number_input("D (cm)", 5.0, 2000.0, round(float(dish.D_mm) / 10.0, 1), key="da_Dcm")
         fD = c[2].number_input("f/D (equivalente per offset)", 0.2, 2.0, float(dish.fD), 0.01, key="da_fD")
-        elev = c[3].slider("Elevazione °", 1, 90, 30, key="da_el")
+        from feedlab import elevation
+        elevation.prime(S, "da_el", 1, 90)
+        elev = c[3].slider("Elevazione °", 1, 90, key="da_el", on_change=elevation.changed, args=(S, "da_el"),
+                           help="l'elevazione di lavoro: è la stessa del 3D (scheda ⑥) e del Laboratorio")
         c = st.columns(4, vertical_alignment="bottom")
         f = geo.f_ghz
         nf = c[0].number_input("NF LNA (dB)", 0.1, 20.0, 1.0 if f < 30 else 3.0 if f < 80 else 8.0, 0.1, key="da_nf")
@@ -930,9 +1010,16 @@ def _dish_view(S, results, done, spec):
     gt = dish_fullwave.gt_vs_elevation(fld, a["D_mm"], np.arange(0, 91, 2), model, float(tilt), spec.nf_db,
                                        spec.line_loss_db, spec.rms_mm, a.get("iso_f0_db"), spec.zenith_db)
     els = [x["elev"] for x in gt["rows"]]
+    from feedlab import elevation
+    el_w = elevation.get(S)
+    g_w = float(np.interp(el_w, els, [x["g_over_t_db"] for x in gt["rows"]]))
+    t_w = float(np.interp(el_w, els, [x["t_ant"] for x in gt["rows"]]))
     fig = go.Figure(go.Scatter(x=els, y=[x["g_over_t_db"] for x in gt["rows"]], name="G/T (dB/K)"))
     fig.add_trace(go.Scatter(x=els, y=[x["t_ant"] for x in gt["rows"]], name="T antenna (K)", yaxis="y2",
                              line=dict(dash="dot")))
+    fig.add_trace(go.Scatter(x=[el_w], y=[g_w], mode="markers+text", name=i18n.tr("elevazione di lavoro"),
+                             text=[f"{el_w:.0f}° · {g_w:.2f} dB/K · {t_w:.1f} K"], textposition="bottom right",
+                             marker=dict(size=11, color="#c92a2a", line=dict(color="white", width=2))))
     fig.update_layout(xaxis_title=i18n.tr("elevazione °"), yaxis_title="G/T dB/K", height=380,
                       yaxis2=dict(overlaying="y", side="right", title="K"))
     st.plotly_chart(fig, width="stretch")

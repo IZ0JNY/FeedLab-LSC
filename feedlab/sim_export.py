@@ -75,15 +75,17 @@ EN
 
 
 def openems_zip(geo, band_pct: float = 10.0, cells_per_lambda: int = 100, n_ff: int = 3,
-                sphere: bool = True, end_db: float = 40.0, plate: dict | None = None, dish: dict | None = None) -> bytes:
-    """plate: openems_sim.plate_payload(...) to simulate the whole stack WR | λ/4 plate | feed (TE10 port in the WR)."""
+                sphere: bool = True, end_db: float = 40.0, plate: dict | None = None, dish: dict | None = None,
+                antc: dict | None = None) -> bytes:
+    """plate: openems_sim.plate_payload(...) to simulate the whole stack WR | λ/4 plate | feed (TE10 port in the WR).
+    antc (with dish): openems_sim.antc_payload(...): the script also gives T antenna and G/T at that elevation."""
     _check(geo)
     f_lo, f_hi, ffs = _freqs(geo.f_ghz, band_pct, n_ff)
     cfg = openems_sim.DeepConfig(f_lo=f_lo, f_hi=f_hi, cells_per_lambda=int(cells_per_lambda), ff_freqs=ffs,
                                  sphere=bool(sphere), end_db=float(end_db), label=geo.kind, plate=dict(plate or {}))
     if dish:
         import dataclasses
-        cfg = dataclasses.replace(cfg, dish=dict(dish), **openems_sim.DISH_FF)
+        cfg = dataclasses.replace(cfg, dish=dict(dish), antc=dict(antc or {}), **openems_sim.DISH_FF)
     buf = io.BytesIO()
     with tempfile.TemporaryDirectory() as td, zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         p = openems_sim.make_deep_script(geo, td, cfg)
@@ -92,10 +94,12 @@ def openems_zip(geo, band_pct: float = 10.0, cells_per_lambda: int = 100, n_ff: 
         z.writestr("LEGGIMI_README.txt", _OEMS_README.format(
             dish_it=("  Con la parabola il lobo principale punta verso -z (theta 180 gradi nello script; FeedLab lo gira).\n"
                      "  Due sonde: la seconda simulazione con  python -u %s --port 2  in un'altra cartella (copia lo\n"
-                     "  script): con le due FeedLab calcola il rapporto assiale.\n" % p.name if dish else ""),
+                     "  script): con le due FeedLab calcola il rapporto assiale.\n" % p.name if dish else "")
+                    + (_ANTC_README_IT.format(script=p.name, **_antc_fmt(antc)) if dish and antc else ""),
             dish_en=("  With the dish the main beam points to -z (theta 180 deg in the script; FeedLab turns it).\n"
                      "  Two probes: run  python -u %s --port 2  in another folder (copy the script) for the second\n"
-                     "  run: with both FeedLab computes the axial ratio.\n" % p.name if dish else ""),
+                     "  run: with both FeedLab computes the axial ratio.\n" % p.name if dish else "")
+                    + (_ANTC_README_EN.format(script=p.name, **_antc_fmt(antc)) if dish and antc else ""),
             title=_title(geo), script=p.name, f_lo=f_lo, f_hi=f_hi, cells=int(cells_per_lambda),
             ffs=", ".join(f"{x:.4g}" for x in ffs),
             model_it=("feed + parabola a fuoco primario Ø %g mm, f/D %.3f; " % (dish["D"], dish["fD"]) if dish else "") + (
@@ -105,6 +109,122 @@ def openems_zip(geo, band_pct: float = 10.0, cells_per_lambda: int = 100, n_ff: 
                       f"{plate['wg']} waveguide with TE10 port + lambda/4 plate + base and feed (S11 seen from the WR)"
                       if plate else _coax_text(geo, "en") or "feed alone, TE11 port in the circular input guide")))
     return buf.getvalue()
+
+
+_ANTC_README_IT = """\
+  Elevazione di lavoro {el} gradi (metodo ANTC di Bill KB2SA, M. Macas e R. Galuscak): alla fine lo script
+  inclina il campo lontano intero a {el} gradi, pesa cielo e terreno con la tabella ANTC e stampa T antenna,
+  Tsys e G/T (NF {nf} dB, perdita linea {loss} dB, RMS {rms} mm); in results.json ("antc") e nella curva
+  gt_vs_elevation.csv (0-90 gradi). Altra elevazione senza rifare la simulazione:
+     python -u {script} --antc --elev 20
+"""
+_ANTC_README_EN = """\
+  Working elevation {el} deg (ANTC method of Bill KB2SA, M. Macas and R. Galuscak): at the end the script tilts
+  the whole far field to {el} deg, weights sky and ground with the ANTC table and prints T antenna, Tsys and
+  G/T (NF {nf} dB, line loss {loss} dB, RMS {rms} mm); also in results.json ("antc") and in the curve
+  gt_vs_elevation.csv (0-90 deg). Another elevation without running the simulation again:
+     python -u {script} --antc --elev 20
+"""
+
+
+def _antc_fmt(a: dict) -> dict:
+    return {"el": f"{a['elev_deg']:g}", "nf": f"{a['nf_db']:g}", "loss": f"{a['line_loss_db']:g}",
+            "rms": f"{a['rms_mm']:g}"}
+
+
+_ANTC_CST_PY = r'''# -*- coding: utf-8 -*-
+"""FeedLab - T antenna and G/T at the working elevation from a CST far field (ANTC method, M. Macas and
+R. Galuscak 2009, as used by Bill KB2SA). Needs Python 3 + numpy only.
+
+  1) CST: 2D/3D Results > Farfields > farfield (f=...) > Export > ASCII, theta and phi in 1 degree steps
+     (Directivity or Gain, dBi or linear), e.g. farfield.txt
+  2) python antc_feedlab.py farfield.txt            -> at @@EL@@ deg (FeedLab's working elevation)
+     python antc_feedlab.py farfield.txt --elev 20  -> at another elevation
+  Writes gt_vs_elevation.csv (0-90 deg). The main beam may point to -z (the FeedLab macro) or +z: found here.
+"""
+import json, math, sys
+import numpy as np
+
+A = json.loads(r"""@@CONFIG@@""")
+
+
+def read(path):
+    rows, head = [], ""
+    for ln in open(path, encoding="utf-8", errors="replace"):
+        if not head and ln.strip():
+            head = ln
+        try:
+            v = [float(x) for x in ln.replace(",", " ").split()]
+        except ValueError:
+            continue
+        if len(v) >= 3:
+            rows.append(v[:3])
+    a = np.array(rows, float)
+    th, ph = np.unique(np.round(a[:, 0], 6)), np.unique(np.round(a[:, 1], 6))
+    if len(th) * len(ph) != len(a):
+        raise SystemExit("the far field is not a regular theta/phi grid")
+    g = np.empty((len(th), len(ph)))
+    g[np.searchsorted(th, np.round(a[:, 0], 6)), np.searchsorted(ph, np.round(a[:, 1], 6))] = a[:, 2]
+    if "dB" in head or g.min() < 0:
+        g = 10 ** (g / 10)
+    if ph[-1] - ph[0] > 359.5:
+        ph, g = ph[:-1], g[:, :-1]
+    return th, ph, g, ("gain" if "gain" in head.lower() else "directivity")
+
+
+def t_ant(th_d, ph_d, P, elev):
+    prof = np.asarray(A["profile_K"], float)
+    th, ph = np.radians(th_d), np.radians(ph_d)
+    TH, PH = th[:, None], ph[None, :]
+    x, y, z = np.sin(TH) * np.cos(PH), np.sin(TH) * np.sin(PH), np.cos(TH)
+    i = np.unravel_index(np.argmax(P), P.shape)
+    if th_d[i[0]] > 90:                                  # beam to -z: turn 180 deg about x
+        y, z = -y, -z
+    a = math.radians(90.0 - elev)
+    tp = math.radians(A.get("tilt_phi_deg", 90.0))
+    up = math.cos(a) * z - math.sin(a) * (x * math.cos(tp) + y * math.sin(tp))
+    tb = np.interp(np.degrees(np.arccos(np.clip(up, -1, 1))), np.linspace(0, 180, len(prof)), prof)
+    te = np.concatenate([[th[0]], 0.5 * (th[1:] + th[:-1]), [th[-1]]])
+    dp = np.diff(np.concatenate([ph, [ph[0] + 2 * math.pi]]))
+    w = (np.cos(te[:-1]) - np.cos(te[1:]))[:, None] * (0.5 * (dp + np.roll(dp, 1)))[None, :]
+    return float((P * w * tb).sum() / (P * w).sum())
+
+
+def main():
+    if len(sys.argv) < 2:
+        raise SystemExit(__doc__)
+    elev = float(sys.argv[sys.argv.index("--elev") + 1]) if "--elev" in sys.argv else A["elev_deg"]
+    th, ph, P, q = read(sys.argv[1])
+    lam = 299.792458 / A["f0_ghz"]
+    line = 10 ** (-A["line_loss_db"] / 10)
+    g = P.max() * math.exp(-(4 * math.pi * A["rms_mm"] / lam) ** 2) * line
+    t_rx = 290.0 * (10 ** (A["nf_db"] / 10) - 1)
+
+    def row(e):
+        ta = t_ant(th, ph, P, e)
+        ts = ta * line + (1 - line) * 290.0 + t_rx
+        return e, ta, ts, 10 * math.log10(g / ts)
+    with open("gt_vs_elevation.csv", "w") as fh:
+        fh.write("elev_deg,t_ant_K,t_sys_K,g_over_t_dB\n")
+        for e in range(0, 91, 2):
+            fh.write("%g,%.2f,%.2f,%.3f\n" % row(float(e)))
+    e, ta, ts, gt = row(elev)
+    print("%s max %.2f dBi. ANTC (Bill KB2SA) @ %.0f deg: T antenna %.1f K, Tsys %.1f K, G/T %.2f dB/K"
+          % (q.capitalize(), 10 * math.log10(P.max()), e, ta, ts, gt))
+    if q != "gain":
+        print("(directivity: export Gain for the losses and the port mismatch)")
+
+
+if __name__ == "__main__":
+    main()
+'''
+
+
+def antc_cst_script(f0_ghz: float, antc: dict) -> str:
+    """Standalone Python (numpy) for the CST user: T antenna and G/T at the working elevation from the CST far
+    field, as FeedLab computes it (ANTC). The CST macro builds the model only, the far field comes after the run."""
+    cfg = {**antc, "f0_ghz": float(f0_ghz)}
+    return (_ANTC_CST_PY.replace("@@CONFIG@@", json.dumps(cfg)).replace("@@EL@@", f"{antc['elev_deg']:g}"))
 
 
 # ------------------------------------------------------------------------------------------------ CST
@@ -358,8 +478,25 @@ EN
 """
 
 
+_CST_ANTC_README = """
+Elevazione / Elevation
+IT
+  Elevazione di lavoro {el} gradi. Dopo la simulazione esporta il campo lontano (Farfields > Export > ASCII,
+  theta e phi a passi di 1 grado, meglio Gain) e lancia  python antc_feedlab.py farfield.txt : T antenna,
+  Tsys e G/T a {el} gradi col metodo ANTC di Bill KB2SA (NF {nf} dB, perdita linea {loss} dB, RMS {rms} mm)
+  e la curva gt_vs_elevation.csv. Altra elevazione: aggiungi  --elev 20 . Lo stesso file si carica anche in
+  FeedLab (Full-wave openEMS > Risultati > Campo lontano CST).
+EN
+  Working elevation {el} deg. After the run export the far field (Farfields > Export > ASCII, theta and phi in
+  1 degree steps, Gain preferred) and run  python antc_feedlab.py farfield.txt : T antenna, Tsys and G/T at
+  {el} deg by the ANTC method of Bill KB2SA (NF {nf} dB, line loss {loss} dB, RMS {rms} mm) and the curve
+  gt_vs_elevation.csv. Another elevation: add  --elev 20 . The same file also loads in FeedLab (Full-wave
+  openEMS > Results > CST far field).
+"""
+
+
 def cst_zip(geo, band_pct: float = 10.0, cells_per_lambda: int = 100, n_ff: int = 3, end_db: float = 40.0,
-            name: str | None = None, dish: dict | None = None) -> bytes:
+            name: str | None = None, dish: dict | None = None, antc: dict | None = None) -> bytes:
     f_lo, f_hi, ffs = _freqs(geo.f_ghz, band_pct, n_ff)
     macro = (name or f"feedlab_{geo.kind}_{geo.f_ghz:g}GHz".replace(".", "p")) + ".bas"
     buf = io.BytesIO()
@@ -382,6 +519,9 @@ def cst_zip(geo, band_pct: float = 10.0, cells_per_lambda: int = 100, n_ff: int 
                         if st else "senza supporti"),
                 struts_en=(f"and {st['n']} struts Ø {_n(st['w'])} mm, {'metal' if st['mat'] == 'metal' else 'fibreglass'}"
                            if st else "without struts"))
+        if dish and antc:
+            readme += _CST_ANTC_README.format(**_antc_fmt(antc))
+            z.writestr("antc_feedlab.py", antc_cst_script(geo.f_ghz, antc))
         z.writestr("LEGGIMI_README.txt", readme)
         z.writestr("feed.json", json.dumps({"format": "feedlab-feed", "geometry": openems_sim.geometry_payload(geo)},
                                            indent=1))

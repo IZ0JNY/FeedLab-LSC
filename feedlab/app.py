@@ -1809,15 +1809,28 @@ def _sim_export_section(geo, fname):
     st.caption(_T("Stima openEMS: {m:.1f} M celle, RAM ≈ {r:.1f} GB, durata ≈ {t} su un PC desktop tipico "
                   "(feed a {c} celle/λ, aria graduata a 20 celle/λ).", m=_est["cells"] / 1e6, r=_est["ram_mb"] / 1024,
                   t=app_openems._fmt_time(_est["time_min"] * 60), c=int(cells)))
+    _antc, _sfx = {}, ""
+    if dish_pay:          # FeedLab LSC: the scripts give T antenna and G/T at the working elevation (ANTC, Bill KB2SA)
+        from feedlab import elevation as _elev
+        _sc = app_openems.elevation_scenario(S, S.dish)
+        _antc = openems_sim.antc_payload(_elev.get(S), _sc["nf_db"], _sc["line_loss_db"], _sc["rms_mm"])
+        _sfx = f"_el{_elev.get(S):g}"
+        st.caption(_T("Gli script calcolano anche T antenna e G/T a {el:g}° di elevazione col metodo ANTC di Bill KB2SA "
+                      "(campo lontano intero inclinato a quell'elevazione, cielo e terreno dalla tabella ANTC; NF "
+                      "{nf:g} dB, perdita linea {l:g} dB) e la curva da 0 a 90°. L'elevazione si cambia col cursore "
+                      "del 3D.", el=_elev.get(S), nf=_sc["nf_db"], l=_sc["line_loss_db"]))
     c = st.columns(2)
-    c[0].download_button("⬇️ Script openEMS (.zip)", _sim_export.openems_zip(geo, bw, cells, nff, plate=pl_cfg, dish=dish_pay),
-                         file_name=f"{fname}_openems.zip", mime="application/zip", key="simx_oems",
+    c[0].download_button(_T("⬇️ Script openEMS a {el} (.zip)", el=f"{_antc['elev_deg']:g}°") if _antc else "⬇️ Script openEMS (.zip)",
+                         _sim_export.openems_zip(geo, bw, cells, nff, plate=pl_cfg, dish=dish_pay, antc=_antc),
+                         file_name=f"{fname}_openems{_sfx}.zip", mime="application/zip", key="simx_oems",
                          help="script Python autonomo (non serve FeedLab): python -u sim_<feed>.py, poi carica "
                               "results.json nella scheda 🖥️ Full-wave openEMS")
-    c[1].download_button("⬇️ Macro CST (.zip)", _sim_export.cst_zip(geo, bw, cells, nff, name=fname, dish=dish_pay),
-                         file_name=f"{fname}_cst.zip", mime="application/zip", key="simx_cst",
+    c[1].download_button(_T("⬇️ Macro CST a {el} (.zip)", el=f"{_antc['elev_deg']:g}°") if _antc else "⬇️ Macro CST (.zip)",
+                         _sim_export.cst_zip(geo, bw, cells, nff, name=fname, dish=dish_pay, antc=_antc),
+                         file_name=f"{fname}_cst{_sfx}.zip", mime="application/zip", key="simx_cst",
                          help="macro VBA: in un progetto vuoto CST, Home > Macros > Run Macro. Costruisce il modello "
-                              "nella History List; il solutore lo avvii tu")
+                              "nella History List; il solutore lo avvii tu. Con la parabola c'è anche antc_feedlab.py: "
+                              "T antenna e G/T all'elevazione scelta dal campo lontano esportato da CST")
 
 
 with tabs[7], contextlib.suppress(_Skip):
@@ -2072,7 +2085,10 @@ with tabs[2], contextlib.suppress(_Skip):
             objective = c[0].selectbox("Obiettivo", list(explore.OBJECTIVES), format_func=lambda k: explore.OBJECTIVES[k],
                                        index=1)
             # keyed widgets: opening a project puts its scenario back here (project.apply)
-            elev = c[1].number_input("Elevazione (°)", 0, 90, 30 if objective != "tx" else 5, 1, key="lab_sc_elev")
+            from feedlab import elevation as _elev
+            _elev.prime(S, "lab_sc_elev")          # one working elevation: also the 3D dish + feed and the scripts
+            elev = c[1].number_input("Elevazione (°)", 0, 90, step=1, key="lab_sc_elev", on_change=_elev.changed,
+                                     args=(S, "lab_sc_elev"))
             nf = c[2].number_input("NF LNA (dB)", 0.1, 20.0, 1.0 if S.f_ghz < 30 else 3.0 if S.f_ghz < 80 else 8.0, 0.1,
                                    key="lab_sc_nf")
             line = c[3].number_input("Perdita linea (dB)", 0.0, 10.0, 0.1, 0.05, key="lab_sc_line",
@@ -2084,7 +2100,7 @@ with tabs[2], contextlib.suppress(_Skip):
         from feedlab import rxchain as _rxc
         sc = explore.Scenario(dish.kind, dish.D_mm, dish.fD, max(elev, 1), noise.receiver_temp(nf), azen, 290.0, rms, line,
                               material=S.material, **_rxc.extras(dish, S.get("rx_chain"), S.get("coax_ports") or 1))
-        S["lab_scenario"] = {"elev_deg": float(max(elev, 1)), "nf_db": float(nf), "line_loss_db": float(line),
+        S["lab_scenario"] = {"elev_deg": float(elev), "nf_db": float(nf), "line_loss_db": float(line),
                              "rms_mm": float(rms), "zenith_db": float(azen)}
         sc_t = tuple(sc.__dict__.values())
         _fdd = _fd_design()
