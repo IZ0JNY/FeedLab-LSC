@@ -25,7 +25,7 @@ CONTRIBUTORS: list[tuple[str, str]] = [
 
 TECH_SOURCES = [
     ("Paul W1GHZ", "*The W1GHZ Online Microwave Antenna Book*, FEEDPATT/PHASEPAT, Microwave Update 2006–2024",
-     "efficienza del riflettore, feed W2IMU, VE4MA, Chaparral, trombe rettangolari, Cassegrain, misure di parabole offset",
+     "efficienza del riflettore, feed W2IMU, VE4MA e Chaparral (cap. 6.3), trombe rettangolari, misure col rumore solare (cap. 10)",
      "https://www.w1ghz.org/antbook/contents.htm"),
     ("Gerald OE2IGL", "design guide (openEMS)",
      "W2IMU, Pickett-Potter, corrugato assiale, piastrina λ/4 guida circolare→rettangolare (ottimizzazione HB9PZK)",
@@ -48,19 +48,43 @@ TECH_SOURCES = [
     ("J. W. M. Baars", "*The Paraboloidal Reflector Antenna in Radio Astronomy and Communication*, Springer 2007",
      "ombra e diffusione dei supporti del feed", ""),
     ("J. Ruze (1966), Hammerstad & Bekkadal", "perdita per errori di superficie, rugosità e perdite ohmiche", "", ""),
-    ("Al W5LUA", "*The Excitement & Challenges of 24 GHz EME* (2012), con i calcolatori VK3UM",
-     "feed W2IMU modificato a 24 GHz, perdita di percorso EME, rumore di Sole e Luna, assorbimento atmosferico", ""),
     ("J. D. Kraus", "*Radio Astronomy* (1966)", "temperatura della Luna in funzione della fase", ""),
     ("Jeff WA6KBL", "*Easy to Manufacture and Extremely High Performance Dual Mode Feedhorns with Direct "
      "Waveguide Input For the 10GHz and 24GHz Bands*, DUBUS (parte 1: DUBUS 3/2015)", "feed dual-mode con ingresso diretto in guida rettangolare",
      "https://www.researchgate.net/publication/384900000"),
-    ("Sergei RW3BP", "*EME antenna and Jupiter noise on 77 GHz* (EME 2014)",
-     "Ruze, lente dielettrica di correzione, efficienza del fascio principale dal rumore solare, rumore di Giove", ""),
     ("Luis CT1DMK", "*EME and Radio Astronomy*", "radiometro (Dicke), G/T da radiosorgenti, tabella delle radiosorgenti", ""),
     ("Luis CT1DMK, Willi LX1DB", "*Circular Polarized antenna feed (for EME on 10 GHz and 5.7 GHz)*",
      "polarizzatore senza tarature, rapporto assiale, isolamento, polarizzazione circolare in EME", ""),
-    ("Ivan IZ0JNY", "iz0jny.it: feed W2IMU 24 GHz per EME (CST, disegni e STEP)",
-     "accoppiamento piastra WR-42 / feed con viti in lamatura, misure di rumore solare", "https://www.iz0jny.it/"),
+    # 23, 13, 9 and 6 cm: septum, VE4MA and Chaparral feeds with coaxial input, EME at 1296 MHz
+    ("Zdeněk Samek OK1DFC", "*Feed-horn with circular polarization for parabolic dish*; *Dimensions of Flare for Septum "
+     "polarization feed-horn* (2003)", "septum per 1296 e 2320 MHz, f/D 0,35, flare per f/D 0,5 e 0,7 da 1296 a 5760 MHz, "
+     "tolleranze di 0,5 mm fino a 2,3 GHz", "http://www.ok1dfc.com/EME/Technic/septum/pppresnt.pdf"),
+    ("Rastislav Galuščák OM6AA, Pavel Hazdra", "*Prime-focus circular waveguide feed with septum polarization transformer* "
+     "(2006)", "septum a 5 gradini in guida circolare 0,8λ per 23 e 13 cm, choke 0,61λ × 0,47λ a 0,15λ dietro l'apertura, "
+     "rapporto assiale, confronto col VE4MA col rumore solare", "https://www.ok2kkw.com/prime_fv_om6aa.pdf"),
+    ("Paul W1GHZ", "*Enhancing the OK1DFC Square Septum Feed With a Choke Ring or Chaparral-style Horn* (Microwave Update 2007)",
+     "anello choke 2,0λ × 0,375λ a 0,15–0,2λ dietro l'apertura, Chaparral a tre anelli, confronto dei polarizzatori a setto",
+     "http://www.w1ghz.org/antbook/conf/Enhanced_Septum_Feed_MUD07.pdf"),
+    ("Paul W1GHZ, Tommy WD5AGO", "*High-Efficiency Feedhorns for Prime-focus Dishes: VE4MA and Chaparral feeds with "
+     "Septum Polarizers* (2006)", "VE4MA, Super-VE4MA e Chaparral con septum a 2,3 GHz; efficienze misurate 12–14% sotto "
+     "quelle simulate", ""),
+    ("Barry VE4MA", "*VE4MA 5760 MHz Linear Polarization Feedhorn*, Microwave Update '95 (ARRL)",
+     "tromba circolare con choke coassiale e sonda coassiale", ""),
+    ("R. Wohlleben, H. Mattes, O. Lochner", "*Simple, small, primary feed for large opening angles and high aperture "
+     "efficiency*, Electronics Letters (1972)", "origine del feed Chaparral", ""),
+    ("R. H. Turrin W2IMU", "*Dual mode small-aperture antennas*, IEEE Trans. Antennas and Propagation (1967)",
+     "origine della tromba dual-mode W2IMU", ""),
+    ("Bob Atkins KA1GT", "*EME dish feed optimization – what f/d?* (2014); *1296MHz Septum Feed with Flare and Choke* (2020)",
+     "illuminazione al bordo di circa −15 dB per il miglior G/T in ricezione e −13 dB in TX/RX, taratura del feed col rumore "
+     "solare", "https://bobatkins.com/radio/EME_dish_illumination.html"),
+    ("Miroslav Kasal OK2AQ", "*Extended 23 cm Septum feed for f/d = 0,8*", "septum con tromba per parabola offset f/D 0,8",
+     "https://www.radio.feec.vutbr.cz/esl/files/EME/Doc/OK2AQ_23cm.pdf"),
+    ("Paul W1GHZ", "*Analysis of the G3LTF Dual Band Feed for 23 cm and 13 cm* (2004)",
+     "feed doppio 23/13 cm: dipoli a 1296 MHz e tromba circolare a 2304 MHz, isolamento tra le bande",
+     "http://www.w1ghz.org/antbook/conf/G3LTF_DualBand_Feed.pdf"),
+    ("Paul Wade N1BWT (oggi W1GHZ)", "*Antennas for 5760 MHz*, QEX (gennaio 1995)",
+     "feed Kumar con connettore SMA, trombe e misure di efficienza a 6 cm",
+     "https://www.qsl.net/w1ghz/QEX/High-Performance_Antennas_for_5760_MHz.pdf"),
     ("Ivan IZ0JNY", "Dual-Flare, IZ0JNY (FeedLab, 2026)",
      "feed a scalino + doppio cono con sezione di fasatura, ottimizzato per EME con il solutore di FeedLab", ""),
     ("Gerald OE2IGL", "*High performance axial corrugated feed* v1.4 (foglio di calcolo e presentazione, Dorsten 2026)",
@@ -68,22 +92,21 @@ TECH_SOURCES = [
      "https://wettersat.bplaced.net/feed-simulation.html"),
     ("Flann Microwave", "*Waveguide and Flange Data*; MIL-DTL-3922/67C", "foratura delle flange standard delle guide WR",
      "https://flann.com/wp-content/uploads/2025/02/Waveguide-and-Flange-Data.pdf"),
-    ("Paul W1GHZ, AD6FP, AA6IW", "*Improving the Dual-band 10 & 24 GHz Feedhorn for Offset Dishes*; filtro LPF 10 GHz",
-     "feed dual-band 10/24 GHz per offset", "http://www.w1ghz.org/antbook/conf/dualband_feedhorn.pdf"),
     ("Paul W1GHZ", "*Large W2IMU Feedhorns for Improved G/T on Offset Dishes* (2024); *Design of Optimized Cassegrain "
      "Antenna Systems* (2022); *Dual-mode feedhorns for parabolic dishes*", "W2IMU grandi per il G/T, Cassegrain",
      "http://www.w1ghz.org/antbook/conf/"),
-    ("Paul W1GHZ, OK1DFC", "*Septum Polarizers and Feeds* (2003)", "polarizzatore a setto per la polarizzazione circolare", ""),
+    ("Paul W1GHZ, OK1DFC", "*Septum Polarizers and Feeds* (Microwave Update 2003)",
+     "polarizzatore a setto per la polarizzazione circolare: septum a gradini, tromba quadrata 0,635λ per f/D 0,35–0,4, "
+     "flare quadrati e ottagonali per f/D 0,5–0,85, guida circolare 0,71λ", "http://www.w1ghz.org/antbook/conf/SEPTUM.pdf"),
     ("S57UUU", "*A simple circular polarizer for 10 GHz* (EME 2006)", "polarizzatore a lamina dielettrica a 10 GHz",
      "https://lea.hamradio.si/~s57uuu/emeconf/eme06.htm"),
     ("DL4MUP", "note sul septum feed e sul trasformatore a setto in guida rettangolare", "polarizzatore a setto",
      "https://www.qsl.net/dl4mup/Septum/septum.html"),
-    ("G0IVA", "feed dual-mode per 47 GHz (W1GHZ Antenna Book, cap. 6.5.2)", "feed a 47 GHz", ""),
     ("DUBUS", "rivista tecnica per VHF, UHF e microonde", "articoli di Jeff WA6KBL e della comunità EME", "https://www.dubus.org"),
     ("Thorsten Liebig — openEMS", "FDTD, tutorial \"Conical Horn\"", "", "https://openems.de"),
 ]
 
-GITHUB = ["rusk2ua/offset-microwave-dish-comparisons", "Abraxas3d/122GHz", "david-deboer/hera-cst",
+GITHUB = ["rusk2ua/offset-microwave-dish-comparisons", "david-deboer/hera-cst",
           "diablowu/dish-fd-feed", "IRNAS/SatelliteDishHeadHolder", "vantalane/dual_band_LHCP_helical_feed"]
 
 # (name, url, licence): every library keeps its own licence, all compatible with the GPLv3
