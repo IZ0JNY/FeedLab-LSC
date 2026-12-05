@@ -724,12 +724,31 @@ def scripts_zip(G: dict, cfg: DeepConfig) -> bytes:
         z.writestr("run_both.py", _RUN_ALL.replace("@@NAME@@", nm).replace("@@N@@", str(len(G["ports"]))))
         z.writestr("LEGGIMI.txt", _README.format(src=G["source"], f=G["f0_ghz"] * 1000, cells=cfg.cells_per_lambda,
                                                  air=cfg.air_cells_per_lambda, n=len(G["ports"]),
-                                                 parts="\n".join(f"  {a}: {b}" for a, b in G["report"])))
+                                                 parts="\n".join(f"  {r['Solido']}: {r['Nel modello openEMS']}"
+                                                                 for r in report_rows(G, "it"))))
     return buf.getvalue()
 
 
-def report_rows(G: dict) -> list[dict]:
-    return [{"Solido": a, "Nel modello openEMS": b} for a, b in G["report"]]
+_IT = (("air (vacuum): skipped", "aria (vuoto): non serve"), ("paraboloid", "paraboloide"), ("vertex", "vertice"),
+       ("max error", "errore massimo"), ("general solid:", "solido generico:"),
+       ("slabs along z of its exact sections", "fette lungo z delle sue sezioni esatte"), ("polygons", "poligoni"),
+       ("curved walls thickened outward by up to", "pareti curve ispessite verso l'esterno fino a"),
+       ("tube", "tubo"), ("rod", "tondino"), ("prism along", "prisma lungo"), ("section", "sezione"),
+       ("box", "parallelepipedo"), ("along", "lungo"), ("coaxial port", "porta coassiale"), ("outer", "esterno"),
+       ("line", "linea"), ("treated as PEC", "trattato come PEC"), ("material", "materiale"), (" at ", " a "))
+
+
+def report_rows(G: dict, lang: str | None = None) -> list[dict]:
+    """The solids and what each one became, for the table of the app (Italian or English)."""
+    from . import i18n
+    it = (lang or i18n.get_lang()) == "it"
+    rows = []
+    for a, b in G["report"]:
+        if it:
+            for en, tx in _IT:
+                b = b.replace(en, tx)
+        rows.append({"Solido": a, "Nel modello openEMS": b})
+    return rows
 
 
 _RUN_ALL = r'''# Runs the imported STEP model once per port (port k fed, the others on 50 ohm). python -u run_both.py

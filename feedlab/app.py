@@ -1894,7 +1894,11 @@ with tabs[7], contextlib.suppress(_Skip):
 
 # ---------------------------------------------------------------- 7 openEMS (optional deep analysis)
 with tabs[8], contextlib.suppress(_Skip):
-    _need()
+    if _missing():          # a whole STEP model (feed + dish) needs no FeedLab design: ⑦ is there anyway
+        with contextlib.suppress(_Skip):
+            _need()
+        app_openems._step_section(S)
+        raise _Skip
     _g9 = current_geometry()
     _plate_rf_sync(_g9)
     _base9 = f"{_g9.kind}_{S.f_ghz:g}GHz".replace(".", "p")      # same file name as the Drawing tab
