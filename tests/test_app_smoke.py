@@ -254,10 +254,10 @@ def test_second_project_does_not_keep_data_of_the_first(isolated, monkeypatch):
     at.run()
     _start(at, feed="w2imu")                           # typical dish of the band, 23 cm
     at.number_input(key="in_w2imu_C_phasing").set_value(400.0).run()
-    at.number_input(key="wall_in").set_value(2.5).run()          # not a sheet default (1.5 mm at 13 cm)
+    at.number_input(key="wall_in").set_value(3.0).run()          # not a sheet default (2.5 mm, Ivan 5/12/2026)
     at.number_input(key="base_t_in").set_value(5.0).run()
     next(b for b in at.button if b.label == "Applica modifiche").click().run()
-    assert at.session_state["wall"] == 2.5
+    assert at.session_state["wall"] == 3.0
 
     big = wizard.dish_from_prime(3200, 0.38)
     _open(at, monkeypatch, _project_file(2.32, "ve4ma", big, "Alluminio 6082/6061 T6"))
@@ -265,7 +265,7 @@ def test_second_project_does_not_keep_data_of_the_first(isolated, monkeypatch):
     assert ss["f_ghz"] == 2.32 and ss["feed_kind"] == "ve4ma" and ss["material"] == "Alluminio 6082/6061 T6"
     assert ss["dish"].D_mm == 3200 and abs(ss["dish"].fD - 0.38) < 1e-9     # not the dish left in the wizard
     assert not ss["wall"] and ("base_t" not in ss or ss["base_t"] is None) and ss["overrides"] == {"ve4ma": {}}
-    assert ss["wall_in"] != 2.5 and "in_w2imu_C_phasing" not in ss
+    assert ss["wall_in"] != 3.0 and "in_w2imu_C_phasing" not in ss
 
     # back to a W2IMU project: its own dimensions, not the 400 mm typed on the first design
     dish = at.session_state["dish"]
@@ -363,3 +363,44 @@ def test_kb2sa_feed_rx_chain_and_measured_dish(isolated):
     assert "rumore della seconda sonda" in cap and "supporti del feed" in cap
     from feedlab import geometry
     geometry.COAX.update(connector="auto", ports=1)
+
+
+@pytest.mark.parametrize("band", ["2320", "5760"])
+def test_coax_custom_connector_fields_sketch_and_3d(isolated, band):
+    """Ivan 5/12/2026: «Altra» flange with A-F fields (PTFE and pin too), the sketch, the datasheet uploader and the
+    3D of the connector on the feed; switching N ↔ SMA starts from the typical values of the new connector."""
+    from feedlab import geometry
+    at = AppTest.from_file(str(ROOT / "feedlab_main.py"), default_timeout=600)
+    at.run()
+    _start(at, band)
+    at.radio(key="coax_flange").set_value("custom").run()
+    assert not at.exception, _errors(at)
+    con = "SMA" if band == "5760" else "N"
+    assert at.number_input(key="coax_cu_ptfe_diam").value == (4.1 if con == "SMA" else 7.0)
+    at.number_input(key="coax_cu_pin_diam").set_value(2.5 if con == "N" else 0.9).run()
+    at.selectbox(key="coax_cu_screw").set_value("M4").run()
+    assert not at.exception, _errors(at)
+    assert at.number_input(key="coax_cu_tap_drill").value == 3.3
+    assert geometry.COAX["custom"]["pin_diam"] == (2.5 if con == "N" else 0.9)
+    at.toggle(key="coax_3d_ex").set_value(True).run()
+    at.radio(key="coax_fix").set_value("nut").run()
+    assert not at.exception, _errors(at)
+    assert geometry.COAX["fix"] == "nut"
+    at.radio(key="coax_seat").set_value("saddle").run()
+    assert not at.exception, _errors(at) and geometry.COAX["seat"] == "saddle"
+    next(b for b in at.button if b.key == "coax_saddle_gen").click().run()
+    assert not at.exception, _errors(at)
+    assert at.session_state["coax_saddle_step"][:20].startswith(b"ISO-10303")
+    at.checkbox(key="out_full").uncheck()
+    at.checkbox(key="out_cad").check().run()
+    next(b for b in at.button if b.label == "⚙️ Genera").click().run()
+    assert not at.exception, _errors(at)
+    assert any(n.endswith("_adattatore_sella.stp") for n in at.session_state["outputs"])
+    at.radio(key="coax_seat").set_value("flat").run()
+    assert not at.exception, _errors(at)
+    other = "N" if con == "SMA" else "SMA"
+    at.radio(key="coax_con").set_value(other).run()
+    at.radio(key="coax_flange").set_value("custom").run()
+    assert not at.exception, _errors(at)
+    assert at.number_input(key="coax_cu_ptfe_diam").value == (4.1 if other == "SMA" else 7.0)
+    geometry.COAX.update(connector="auto", ports=1, flange=None, custom=None, fix="tap", seat="shim")

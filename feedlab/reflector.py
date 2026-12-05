@@ -95,6 +95,56 @@ def mesh_loss_db(g: float, d: float, lam: float) -> float:
     return 10 * math.log10(max(1e-9, 1 - mesh_leakage(g, d, lam)))
 
 
+# FeedLab LSC (Ivan, 5/12/2026): the kinds of mesh a dish can have, with the dimensions the user measures (letters
+# as in the 3D sketch). Otoshi's formula is for a square wire grid; the other kinds go through an equivalent square
+# grid, chosen on the safe side (more leakage, never less):
+#   square      A = pitch, centre to centre (the nominal 1/2", 1/4"...), d = wire Ø         -> g = A, d
+#   hex         A = width of the hexagon across the flats, d = wire Ø (twisted "chicken" wire) -> g = A·2/√3
+#               (the width across the corners: the widest opening)
+#   expanded    A = long diagonal, B = short diagonal of the diamond, d = width of the strand  -> g = side of
+#               the diamond ½·√(A² + B²) (a square grid turned by 45° gives back g); a flat strip of width d acts
+#               like a round wire of Ø d/2 (equivalent radius of a strip = width/4)
+#   perforated  A = pitch of the round holes (60° staggered), B = hole Ø, t = sheet thickness: T. Y. Otoshi,
+#               «A study of microwave leakage through perforated flat plates», IEEE Trans. MTT-20, pp. 235-236,
+#               March 1972 (formula in perforated_transmission_db). Its loss grows with 20·log10(λ) like Otoshi's
+#               square-grid formula, so a square grid with g = A and a wire Ø chosen to give the same loss is exact
+#               at every frequency: the rest of FeedLab keeps using mesh_mm / wire_mm.
+# For the hexagonal and the expanded mesh no closed formula was found (5/12/2026): equivalent grid, safe side.
+MESH_KINDS = ("square", "hex", "expanded", "perforated")
+
+
+def perforated_transmission_db(A: float, B: float, t: float, lam: float, theta_deg: float = 0.0) -> float:
+    """Loss of the wave that goes through a sheet with round holes (positive dB): holes Ø B, 60° staggered with
+    pitch A (area per hole ab = A²·√3/2), sheet thickness t. T = 20·log10(3·a·b·λ / (2·π·B³·cos θ)) + 32·t/B:
+    the small-hole (Bethe) term and the attenuation of the hole seen as a circular guide below cut-off
+    (λc = 1.706·B: 2π/λc in dB = 32 dB per diameter of length). T. Y. Otoshi (JPL), IEEE Trans. MTT-20,
+    pp. 235-236, 1972; checked by Otoshi on samples with losses over 20 dB (within 1 dB at S band, 2 dB at X band).
+    See also C. C. Chen, IEEE Trans. MTT-21, pp. 1-6, 1973."""
+    if B <= 0 or A <= B:
+        raise ValueError("il foro deve essere più piccolo del passo")
+    ab = A * A * math.sqrt(3) / 2
+    return 20 * math.log10(3 * ab * lam / (2 * math.pi * B ** 3 * math.cos(math.radians(theta_deg)))) + 32 * t / B
+
+
+def mesh_equivalent(kind: str, A: float, B: float | None = None, d: float | None = None,
+                    t: float | None = None) -> tuple[float, float]:
+    """(g, wire Ø) of the square grid that Otoshi's formula uses for a mesh of `kind` (see MESH_KINDS)."""
+    if kind == "square":
+        return float(A), float(d)
+    if kind == "hex":
+        return A * 2 / math.sqrt(3), float(d)
+    if kind == "expanded":
+        return 0.5 * math.hypot(A, B), d / 2
+    if kind == "perforated":
+        if not B or B >= A:
+            raise ValueError("il foro deve essere più piccolo del passo")
+        # same loss as Otoshi's perforated plate: 2·g·V = λ / 10^(T(λ)/20) (independent of λ)
+        two_gv = 1.0 / 10 ** ((perforated_transmission_db(A, B, t or 0.0, 1.0)) / 20)
+        v = two_gv / (2 * A)
+        return float(A), -(A / math.pi) * math.log(1 - math.exp(-v))
+    raise ValueError(f"tipo di rete sconosciuto: {kind}")
+
+
 def lens_thickness_mm(deviation_mm: float, phi_deg: float, eps_r: float) -> float:
     """Dielectric correcting lens in front of the feed (Sergei RW3BP, 77 GHz): a surface deviation d along
     the axis changes the path by d·(cos φ + 1); a dielectric slab of thickness h adds h·(√ε − 1), so

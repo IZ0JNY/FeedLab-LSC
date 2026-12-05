@@ -20,7 +20,7 @@ CONTRIBUTORS: list[tuple[str, str]] = [
     ("Luis CT1DMK", "feedback e prove di FeedLab (0.4.32)"),
     ("Barry VE4MA", "feedback sulla 0.4.34: sezione a quarto della tromba diagonale, nota OE2IGL sulle parabole "
                     "prime focus, flangia WR-22 rotonda nel modello 3D (0.4.35)"),
-    ("Bill Siino KB2SA", "modello feed + parabola insieme, G/T in funzione dell'elevazione, codice ANTC e tabelle (0.2.0)"),
+    ("Bill KB2SA", "modello feed + parabola insieme, G/T in funzione dell'elevazione, codice ANTC e tabelle (0.2.0)"),
 ]
 
 TECH_SOURCES = [
@@ -37,15 +37,23 @@ TECH_SOURCES = [
     ("P. D. Potter (1963), H. M. Pickett et al. (1984), Skobelev", "horn dual-mode", "", ""),
     ("Kumar, Barry VE4MA, Wohlleben (Chaparral), G3RPE, Granet", "feed a choke, tromba rettangolare per f/D, Cassegrain/Gregorian",
      "", ""),
-    ("Bill KB2SA", "*High performance 1.9m station for 23cm EME* (2024)",
+    ("Bill KB2SA", "*High performance 1.9m station for 23cm EME* (2024) e metodo feed + parabola nello stesso modello full-wave (CST)",
      "feed a un choke profondo, arretramento del choke, supporti del feed, isolamento delle sonde, perdita sonda → LNA, "
-     "posizione del feed in RX e TX, taratura col sole e col cielo freddo", ""),
-    ("Bill Siino KB2SA", "metodo feed + parabola nello stesso modello full-wave (CST)",
-     "interazione tra feed e parabola su guadagno, S12, rapporto assiale e lobo; G/T in funzione dell'elevazione dal lobo intero", ""),
+     "posizione del feed in RX e TX, taratura col sole e col cielo freddo; interazione tra feed e parabola su guadagno, "
+     "S12, rapporto assiale e lobo, G/T in funzione dell'elevazione dal lobo intero", ""),
     ("Martin Macaš, Rastislav Galuščák", "*ANTC*, codice Matlab per la temperatura d'antenna (2009)",
      "temperatura d'antenna e G/T in funzione dell'elevazione dal campo lontano CST, tabella di temperatura di brillanza", ""),
-    ("T. Y. Otoshi (JPL)", "*Radio Frequency Transmission Through Wire Mesh*, Artech House 2008",
-     "trasmissione e perdita delle parabole a rete", ""),
+    ("T. Y. Otoshi (JPL)", "*Noise Temperature Theory and Applications for Deep Space Communications Antenna "
+     "Systems*, Artech House 2008", "trasmissione e perdita delle parabole a rete", ""),
+    ("T. Y. Otoshi (JPL)", "*A study of microwave leakage through perforated flat plates*, IEEE Trans. MTT-20, "
+     "pp. 235–236 (1972)", "perdita della lamiera forata a fori tondi, con la correzione per lo spessore",
+     "https://ntrs.nasa.gov/citations/19720037893"),
+    ("T. Y. Otoshi (JPL)", "*A Study of Microwave Transmission Through Perforated Flat Plates*, JPL Space Programs / "
+     "DSN Progress Report vol. II, pp. 80–85 (1971)", "prove della formula: fori da 1,6 a 12,7 mm, lamiere da 0,08 a "
+     "2,3 mm, scarto entro 1 dB in banda S", "https://ipnpr.jpl.nasa.gov/progress_report/II/IIO.html"),
+    ("C. C. Chen", "*Transmission of Microwave Through Perforated Flat Plates of Finite Thickness*, IEEE Trans. "
+     "MTT-21, pp. 1–6 (1973)", "teoria completa della lamiera forata spessa (fori tondi e rettangolari)",
+     "https://doi.org/10.1109/TMTT.1973.1127906"),
     ("J. W. M. Baars", "*The Paraboloidal Reflector Antenna in Radio Astronomy and Communication*, Springer 2007",
      "ombra e diffusione dei supporti del feed", ""),
     ("J. Ruze (1966), Hammerstad & Bekkadal", "perdita per errori di superficie, rugosità e perdite ohmiche", "", ""),
@@ -143,13 +151,29 @@ def render(st, header: bool = True) -> None:
     st.markdown(f"Software sviluppato da **{AUTHOR}**  \n"
                 f"✉️ [{EMAIL}](mailto:{EMAIL}) · GitHub: [{REPO.split('//')[1]}]({REPO})")
     from . import donate, i18n
-    _btn = donate.buttons_html(i18n.get_lang())
-    if _btn:
-        st.subheader("☕ Offrimi un caffè")
-        st.markdown(donate.TEXT_IT)
-        st.markdown(_btn, unsafe_allow_html=True)
-    # the sponsors list lives only on GitHub (SPONSORS.md), so it is updated without a new version of FeedLab
-    st.markdown(f"🏅 [Elenco degli sponsor su GitHub]({donate.SPONSORS_URL})")
+    _lang = i18n.get_lang()
+    if donate.account():   # «Sostieni FeedLab LSC» box: choose the level below, then the big PayPal button above
+        _key = "donate_box_tab" if header else "donate_box_dlg"
+        st.markdown(donate.BOX_CSS.format(key=_key), unsafe_allow_html=True)
+        _en = _lang == "en"
+        with st.container(key=_key):
+            st.markdown(f"**💙 {donate.TITLE_EN if _en else donate.TITLE_IT}**  \n"
+                        f"{donate.TEXT_EN if _en else donate.TEXT_IT}")
+            _btn = st.empty()
+            _lv = donate.levels(_lang)
+            _sk = _key + "_level"
+            if st.session_state.get(_sk) not in range(len(_lv)):
+                st.session_state[_sk] = len(_lv) - 1          # Platinum = free amount
+            st.caption(donate.TIERS_EN if _en else donate.TIERS_IT)
+            for _j, _col in enumerate(st.columns(len(_lv), gap="small")):
+                with _col:      # coloured feed of the metal + its button: click = choose the level
+                    _sel = _j == st.session_state[_sk]
+                    st.markdown(f'<div class="feedlab-feed">{donate.feed_svg(_lv[_j][0], _sel)}'
+                                f'<div><b>{_lv[_j][2]}</b></div></div>', unsafe_allow_html=True)
+                    st.button(_lv[_j][1], key=f"{_sk}_{_j}", type="primary" if _sel else "secondary",
+                              use_container_width=True, on_click=st.session_state.__setitem__, args=(_sk, _j))
+            _i = st.session_state[_sk]
+            _btn.link_button(donate.button_label(_lv[_i][1], _lv[_i][2], _lang), donate.url(_lv[_i][3]), type="primary")
     st.subheader("Licenza")
     st.markdown(f"{COPYRIGHT}  \nFeedLab è software libero: puoi ridistribuirlo e modificarlo secondo i termini della "
                 f"[{LICENSE_NAME}]({LICENSE_URL}), pubblicata dalla Free Software Foundation. "

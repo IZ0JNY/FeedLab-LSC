@@ -403,7 +403,7 @@ COLLAR = {"diam": None, "length": 25.0, "z0": 3.0}    # set COLLAR["diam"] = 40 
 MOUNT = {"wg": None, "system": "metric", "pol": "V", "plate_screw": None, "plate_t": None}
 # FeedLab LSC: coaxial input (N or SMA probe on the wall of the input guide, backshort at z = 0). connector None =
 # no coaxial input (a bare horn, as FeedLab). ports: 1 = one linear probe, 2 = two orthogonal probes
-COAX = {"connector": "auto", "ports": 1, "flange": None, "custom": None}
+COAX = {"connector": "auto", "ports": 1, "flange": None, "custom": None, "fix": "tap", "seat": "shim"}
 # base of the feed: "round" (disc) or "square" = same size as the square flange of BASE["wg"] (WR-90, WR-75, WR-42…)
 BASE = {"shape": "round", "wg": None, "thickness": None}     # thickness None = automatic
 
@@ -457,7 +457,8 @@ def _finish(kind, f, params, profile, t, extra_polys=None, notes=None, design=No
         from . import probe as _probe
         con = None if COAX["connector"] == "auto" else COAX["connector"]
         launcher = _probe.design(f, 2 * profile[0][1], con, int(COAX.get("ports") or 1), wall=t,
-                                 flange=COAX.get("flange"), custom=COAX.get("custom"))
+                                 flange=COAX.get("flange"), custom=COAX.get("custom"),
+                                 fix=COAX.get("fix") or "tap", seat=COAX.get("seat") or "shim")
         fl_t = max(1.0, float(t_user)) if t_user else backshort_default(f)
         r0 = profile[0][1]
         z_first = profile[1][0] if abs(profile[1][1] - r0) < 1e-9 else 0.0
@@ -744,10 +745,13 @@ def _input_len(f, d_in):
 
 def wall_default(f):
     """FeedLab LSC: wall of rolled sheet or commercial tube, not machined metal (0.06 λ would be 14 mm on 23 cm).
-    Usual aluminium/brass/copper sheet: 2 mm on 23 cm, 1.5 mm on 13 and 9 cm, 1 mm on 6 cm and up to 9.5 GHz."""
+    2.5 mm sheet on every band and feed (Ivan, 2026-12-05: sturdy and easy to solder and drill); editable."""
     if f > F_LSC_MAX + 0.1:                # outside FeedLab LSC (old FeedLab projects, tests): machined wall
         return round(max(2.0, 0.06 * wavelength_mm(f)), 2)
-    return 2.0 if f < 1.8 else 1.5 if f < 4.5 else 1.0
+    return WALL_LSC_MM
+
+
+WALL_LSC_MM = 2.5
 
 
 # standard sheet thicknesses (mm) offered for the wall and the backshort plate

@@ -27,12 +27,11 @@ OUT = ROOT / "docs" / "manual" / "img" / "cover"
 BRASS, SILVER, COPPER, ALU = "#d4a82a", "#d9dde3", "#c8734a", "#b9c2cc"
 # name, kind, f GHz, f/D, colour, camera eye, cut
 FEEDS = [
-    ("hero_w2imu", "w2imu_oe2igl", 10.368, 0.70, BRASS, (1.25, 1.45, 0.55), True, 2200, 2200),
-    ("corrugated", "axial_corrugated", 10.368, 0.60, COPPER, (1.2, 1.5, 0.75), True, 1200, 1200),
-    ("ve4ma", "ve4ma", 10.368, 0.40, SILVER, (1.0, 1.3, 1.5), True, 1200, 1200),
-    ("chaparral", "chaparral", 10.368, 0.32, ALU, (1.0, 1.3, 1.5), True, 1200, 1200),
-    ("skobelev", "skobelev", 10.368, 0.95, BRASS, (1.2, 1.5, 0.75), True, 1200, 1200),
-    ("pickett", "pickett_potter", 24.048, 0.70, SILVER, (1.2, 1.5, 0.75), True, 1200, 1200),
+    ("hero_kb2sa", "kb2sa", 1.296, 0.35, ALU, (1.25, 1.45, 0.75), True, 2200, 2200),
+    ("w2imu", "w2imu", 2.320, 0.60, BRASS, (1.2, 1.5, 0.75), True, 1200, 1200),
+    ("lsc_ve4ma", "ve4ma", 1.296, 0.40, SILVER, (1.0, 1.3, 1.5), True, 1200, 1200),
+    ("lsc_chaparral", "chaparral", 3.400, 0.32, ALU, (1.0, 1.3, 1.5), True, 1200, 1200),
+    ("kb2sa", "kb2sa", 5.760, 0.35, COPPER, (1.0, 1.3, 1.5), True, 1200, 1200),
 ]
 
 JS = r"""
@@ -94,7 +93,16 @@ def main():
         im = Image.open(j["png"])
         im.crop(im.getbbox()).save(j["png"])
         print(j["png"], im.getbbox())
-    plate_drawing(tmp)
+    connector_drawing()   # the English cover still uses the FeedLab renders (hero_w2imu, corrugated…)
+
+
+def connector_drawing():
+    """The N connector holes drawing (front view of the flange, dimensions A-E) as the 🔌 Ingresso coassiale tab
+    shows it, cropped from the manual's screenshot s19_coax_custom (taken at 1.5x, sidebar cropped away)."""
+    from PIL import Image
+    shot = ROOT / "docs" / "manual" / "img" / "it" / "s19_coax_custom.jpg"
+    im = Image.open(shot).convert("RGB")
+    im.crop((240, 750, 610, 1310)).save(OUT / "connector_drawing.png")
 
 
 def plate_drawing(tmp: Path):

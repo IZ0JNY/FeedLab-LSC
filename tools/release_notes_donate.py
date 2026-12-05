@@ -1,8 +1,7 @@
 """Add the «buy me a coffee» PayPal buttons (sponsor tiers) at the end of release notes.
 
 Tiers and texts come from feedlab/donate.py (loaded by path: the release runner has no numpy). The PayPal
-account comes from the PAYPAL_ACCOUNT environment variable (repository variable); without it the notes are
-printed unchanged. Running it again replaces the section instead of adding a second one.
+account is donate.DEFAULT_ACCOUNT, or the PAYPAL_ACCOUNT environment variable (repository variable) when set. Running it again replaces the section instead of adding a second one.
 Usage: python3 tools/release_notes_donate.py NOTES.md > notes.md
 """
 from __future__ import annotations
@@ -21,19 +20,18 @@ MARK = "<!-- feedlab-donate -->"
 
 
 def badges(account: str) -> str:
-    """One row of small bilingual buttons: «Alluminio · Aluminium», «Ottone · Brass» …"""
+    """One row of small bilingual buttons with the amount: «Alluminio · Aluminium 5 €» … «Platino · Platinum»"""
     out = []
     for it, en, colour, amount in donate.TIERS:
-        label = f"{it} · {en}"
+        label = f"{it} · {en} {amount} €" if amount else f"{it} · {en}"
         img = f"https://img.shields.io/badge/{quote(label, safe='')}-{colour.lstrip('#')}?logo=paypal&logoColor=white"
         out.append(f"[![Sponsor {label}]({img})]({donate.url(amount, account)})")
     return " ".join(out)
 
 
 def donate_section(account: str) -> str:
-    return (f"{MARK}\n---\n\n### ☕ Offrimi un caffè / Buy me a coffee\n\n"
-            f"{donate.TEXT_IT}  \n*{donate.TEXT_EN}*\n\n{badges(account)}\n\n"
-            f"🏅 [Sponsor / Sponsors]({donate.SPONSORS_URL})\n")
+    return (f"{MARK}\n---\n\n### 💙 Sostieni FeedLab LSC / Support FeedLab LSC\n\n"
+            f"{donate.TEXT_IT}  \n*{donate.TEXT_EN}*\n\n{badges(account)}\n")
 
 
 def with_donate(notes: str, account: str) -> str:
@@ -56,4 +54,4 @@ def with_donate(notes: str, account: str) -> str:
 
 if __name__ == "__main__":
     text = Path(sys.argv[1]).read_text(encoding="utf-8")
-    sys.stdout.write(with_donate(text, os.environ.get("PAYPAL_ACCOUNT", "").strip()))
+    sys.stdout.write(with_donate(text, os.environ.get("PAYPAL_ACCOUNT", "").strip() or donate.DEFAULT_ACCOUNT))

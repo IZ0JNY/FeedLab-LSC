@@ -54,4 +54,9 @@ out.update(minutes=(time.time() - t0) / 60, focus_mm=focus, focus_fast_mm=focus_
            gt_vs_elevation=gt, estimate=est)
 (HERE / "results").mkdir(exist_ok=True)
 (HERE / "results" / f"{tag}.json").write_text(json.dumps(out, indent=1, default=float))
+# far field on the 1° grid of ANTC (θ fastest), to check our ANTC against the original Matlab code
+ff = dish_fullwave.read_cst_farfield(dish_fullwave.write_cst_farfield(a["field"]))
+(HERE / "results" / f"{tag}_farfield.json").write_text(json.dumps(
+    {"theta": ff["theta"].tolist(), "phi": ff["phi"].tolist(),
+     "dir_abs_dbi": [[round(10 * __import__("math").log10(max(v, 1e-30)), 3) for v in row] for row in ff["value"]]}))
 print(tag, {k: out[k] for k in ("gain_dbi", "eta_ap", "s11_f0_db", "minutes")}, out.get("iso_f0_db"), flush=True)
