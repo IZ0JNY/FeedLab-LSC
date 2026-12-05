@@ -334,7 +334,7 @@ def _seat_lines(T, lau):
     a = lau.con.flange
     if lau.seat == "saddle":
         first = T("Adattatore a sella (STEP/STL a parte): {a:.1f} × {a:.1f} mm, spessore {c:.1f} mm al centro e "
-                  "{e:.2f} mm ai bordi, raggio interno {r:.2f} mm, in metallo").format(
+                  "{e:.2f} mm ai bordi, raggio interno {r:.2f} mm, alluminio CNC").format(
             a=a, c=si["saddle_centre"], e=si["saddle_edge"], r=si["R_out"])
     elif lau.seat == "flat":
         first = T("Zona spianata sotto la flangia: {a:.1f} × {a:.1f} mm, profondità {g:.2f} mm al centro, "

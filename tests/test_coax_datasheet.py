@@ -181,3 +181,11 @@ def test_seat_in_3d_step_and_pdf():
     win = (np.abs(z - hz) < hf) & (np.abs(y) < hf) & (x > flat.coax.guide_diam / 2 + 0.1)
     assert win.sum() > 20 and np.allclose(x[win], probe.seat_info(flat.coax)["flange_x"])   # flat outer surface
     assert "Zona spianata" in drawing._seat_lines(lambda x: x, flat.coax)[0]
+
+
+def test_saddle_alone_3d():
+    g = _build("saddle", fix="nut")
+    fig = coax3d.saddle_figure(g)
+    assert len(fig.data) == 1 and len(fig.data[0].i) > 100
+    texts = [a.text for a in fig.layout.scene.annotations]
+    assert "1.5 mm" in texts and "Ø 7.0" in texts and "4 × Ø 3.4" in texts and any(t.startswith("R ") for t in texts)

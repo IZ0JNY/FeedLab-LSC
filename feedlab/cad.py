@@ -180,7 +180,7 @@ def saddle_solid(geo):
     """Saddle adapter between the round input tube and the flat connector flange (Ivan, 5/12/2026): square as the
     flange, flat on top, bottom on the outer radius of the tube, centre hole for the PTFE and the 4 clearance holes
     of the screws. Local axes: z = connector axis (top face at z = SADDLE_MIN above the top of the tube), y = feed
-    axis, tube surface z = sqrt(R² − x²) − R. Metal (aluminium/brass): it carries the outer conductor."""
+    axis, tube surface z = sqrt(R² − x²) − R. CNC aluminium (Ivan): it carries the outer conductor."""
     from .probe import SCREW_DRILLS, seat_info
     cq = _cq()
     lau = geo.coax

@@ -2492,6 +2492,7 @@ def _coax_seat_section(geo, lau):
     """The flat flange on the round tube (Ivan, 5/12/2026): shim/file by hand, saddle adapter (STEP/STL), or the
     wall milled flat under the flange (wall left checked)."""
     from feedlab import cad
+    from feedlab import coax3d as _c3s
     from feedlab import probe as _probe
     si = _probe.seat_info(lau)
     st.radio("Appoggio della flangia sul tubo", list(_probe.SEATS), key="coax_seat",
@@ -2508,10 +2509,18 @@ def _coax_seat_section(geo, lau):
     elif lau.seat == "saddle":
         st.info(_T("**Adattatore a sella**: piastrina {a:.1f} × {a:.1f} mm, piana sopra e curva sotto sul tubo Ø {d:.1f} mm; "
                    "spessore {c:.1f} mm al centro e {e:.2f} mm ai bordi, foro centrale Ø {p:.1f} mm e 4 fori Ø {h:.1f} mm "
-                   "per le viti. Fallo in metallo (alluminio o ottone): fa da conduttore esterno attorno al PTFE. "
+                   "per le viti. In alluminio (CNC): fa da conduttore esterno attorno al PTFE. "
                    "Il pin arriva alla guida {x:.1f} mm più in basso: il tondino si salda come prima, dentro la guida.",
                    a=lau.con.flange, d=d_out, c=si["saddle_centre"], e=si["saddle_edge"], p=lau.con.ptfe_diam,
                    h=_probe.clear_hole(lau.con.screw), x=si["probe_extra"]))
+        try:
+            st.plotly_chart(_c3s.saddle_figure(geo, i18n.tr), width="stretch", key="coax_saddle_3d")
+            st.caption(i18n.tr("L'adattatore da solo (lo stesso pezzo dello STEP/STL): spessore al centro e ai bordi, "
+                               "raggio della parte curva, foro centrale e fori delle viti. Ruotalo con il mouse."))
+        except Exception:
+            _diag.log_exc("3D of the saddle adapter")
+        st.caption(i18n.tr("**Da fare in alluminio con la CNC** (6082 o 6061), dallo STEP: fa da conduttore esterno "
+                           "attorno al PTFE e porta la massa dal connettore al feed."))
         sig = repr((lau.con, si["R_out"], lau.seat))
         if S.get("coax_saddle_sig") != sig:
             S.pop("coax_saddle_step", None), S.pop("coax_saddle_stl", None)
@@ -2816,6 +2825,9 @@ with tabs[9]:
                 pick[k] = col.checkbox(lab, key=f"out_{k}")
         if not S.get("wr_wg") or not S.get("plate_rf"):
             st.caption(i18n.tr("La piastrina si include dopo aver scelto la guida d'onda nella barra laterale."))
+        if S.get("coax_seat") == "saddle":
+            st.caption(i18n.tr("Con il modello 3D del feed ci sono anche lo STEP e l'STL dell'adattatore a sella del "
+                               "connettore (alluminio CNC)."))
         base_name = f"FeedLab_{S.feed_kind}_{S.f_ghz:.3f}GHz"
         out_name = _filenames.pick(st, base_name, "outputs")
         try:
@@ -2879,6 +2891,10 @@ with tabs[9]:
                     try:
                         files[f"{base_name}.stp"] = cad.export_step(geo_o, wdir / "feed.step").read_bytes()
                         files[f"{base_name}.stl"] = cad.export_stl(geo_o, wdir / "feed.stl").read_bytes()
+                        if getattr(getattr(geo_o, "coax", None), "seat", "") == "saddle":   # connector saddle, CNC aluminium
+                            _sa = "saddle_adapter" if _en else "adattatore_sella"
+                            files[f"{base_name}_{_sa}.stp"] = cad.export_saddle(geo_o, wdir / "sella.step").read_bytes()
+                            files[f"{base_name}_{_sa}.stl"] = cad.export_saddle(geo_o, wdir / "sella.stl", "stl").read_bytes()
                     except Exception as e:
                         _diag.log_exc("project output STEP/STL")
                         st.warning(f"STEP/STL: {e}")

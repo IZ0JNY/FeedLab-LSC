@@ -391,6 +391,11 @@ def test_coax_custom_connector_fields_sketch_and_3d(isolated, band):
     next(b for b in at.button if b.key == "coax_saddle_gen").click().run()
     assert not at.exception, _errors(at)
     assert at.session_state["coax_saddle_step"][:20].startswith(b"ISO-10303")
+    at.checkbox(key="out_full").uncheck()
+    at.checkbox(key="out_cad").check().run()
+    next(b for b in at.button if b.label == "⚙️ Genera").click().run()
+    assert not at.exception, _errors(at)
+    assert any(n.endswith("_adattatore_sella.stp") for n in at.session_state["outputs"])
     at.radio(key="coax_seat").set_value("flat").run()
     assert not at.exception, _errors(at)
     other = "N" if con == "SMA" else "SMA"

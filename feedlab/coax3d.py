@@ -243,3 +243,31 @@ def figure(launcher, holes, z_base: float = 0.0, z_top: float | None = None, exp
                       scene=dict(aspectmode="data", xaxis_title="x (mm)", yaxis_title="y (mm)", zaxis_title="z (mm)",
                                  camera=dict(eye=dict(x=1.0, y=-0.95, z=0.35), center=dict(x=0.3, y=0.0, z=-0.05))))
     return fig
+
+
+def saddle_figure(geo, tr=lambda s: s, height: int = 340) -> go.Figure:
+    """The saddle adapter alone (from the same solid as its STEP/STL), with its main dimensions (Ivan, 5/12/2026)."""
+    from . import cad
+    from .probe import SCREW_DRILLS, seat_info
+    lau = geo.coax
+    con = lau.con
+    si = seat_info(lau)
+    vs, ts = cad.saddle_solid(geo).val().tessellate(0.03, 0.2)
+    V = np.array([(v.x, v.y, v.z) for v in vs])
+    F = np.array(ts)
+    fig = go.Figure(_mesh(V, F, COL["saddle"], tr("Adattatore a sella"), show=False))
+    h, top, gap = con.flange / 2, si["saddle_centre"], si["gap"]
+    clear = SCREW_DRILLS.get(con.screw, (3.4, 2.5))[0]
+    notes = [((0, -h, top + 0.3), f"{top:.1f} mm"),
+             ((h, -h, top + 0.3), f"{si['saddle_edge']:.2f} mm"),
+             ((0, h + 1.5, top), f"{con.flange:.1f} × {con.flange:.1f}"),
+             ((0, 0, top + 2.5), f"Ø {con.ptfe_diam:.1f}"),
+             ((con.spacing / 2, con.spacing / 2, top + 2.0), f"4 × Ø {clear:.1f}"),
+             ((0, 0, -gap - 1.5), f"R {si['R_out']:.2f}")]
+    fig.update_layout(height=height, margin=dict(l=0, r=0, t=0, b=0), showlegend=False,
+                      scene=dict(aspectmode="data", xaxis=dict(visible=False), yaxis=dict(visible=False),
+                                 zaxis=dict(visible=False), camera=dict(eye=dict(x=1.5, y=-1.9, z=0.7)),
+                                 annotations=[dict(x=p[0], y=p[1], z=p[2], text=t, showarrow=False,
+                                                   font=dict(size=11, color="#c92a2a"), bgcolor="rgba(255,255,255,0.8)")
+                                              for p, t in notes]))
+    return fig
