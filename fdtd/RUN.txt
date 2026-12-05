@@ -1,1 +1,1 @@
-verify_septum.py feed ok1dfc 1.296 100 1 ; feed w1ghz 1.296 100 1
+optimize_septum.py --kind om6aa --probe-only --budget 45 --hours 5.0
