@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Builds FeedLab for Linux (x86_64), same idea as windows/build.ps1: its own Python + packages + app.
+# Builds FeedLab LSC for Linux (x86_64), same idea as windows/build.ps1: its own Python + packages + app.
 #
-#   build/linux/root/opt/feedlab/              the program (python/, app/, bin/feedlab)
-#   dist/feedlab_<ver>_amd64.deb               Debian/Ubuntu package (/opt/feedlab, /usr/bin/feedlab, menu entry)
-#   dist/FeedLab-<ver>-x86_64.AppImage         one file, no installation: chmod +x and run it
+#   build/linux/root/opt/feedlab-lsc/              the program (python/, app/, bin/feedlab-lsc)
+#   dist/feedlab-lsc_<ver>_amd64.deb               Debian/Ubuntu package (/opt/feedlab-lsc, /usr/bin/feedlab-lsc, menu entry)
+#   dist/FeedLab-LSC-<ver>-x86_64.AppImage         one file, no installation: chmod +x and run it
 #   dist/SHA256SUMS-linux.txt
 #
 # The interpreter is a relocatable python-build-standalone CPython (glibc >= 2.17), the one `uv python install`
@@ -40,10 +40,10 @@ fi
 PY=$(readlink -f "$PY")
 PYHOME=$(cd "$(dirname "$PY")/.." && pwd)
 PYVER=$("$PY" -c 'import sys; print("%d.%d" % sys.version_info[:2])')
-echo "FeedLab $VERSION  -  Python $("$PY" -c 'import platform; print(platform.python_version())') da $PYHOME"
+echo "FeedLab LSC $VERSION  -  Python $("$PY" -c 'import platform; print(platform.python_version())') da $PYHOME"
 
 STAGE="$ROOT/build/linux/root"
-DEST="$STAGE/opt/feedlab"
+DEST="$STAGE/opt/feedlab-lsc"
 DIST="$ROOT/dist"
 rm -rf "$ROOT/build/linux"
 mkdir -p "$DEST/python/bin" "$DEST/python/lib" "$DIST"
@@ -78,20 +78,20 @@ echo "../../../../app" > "$SP/feedlab-app.pth"           # relative: the portabl
 
 # 4. launcher, menu entry, icons
 mkdir -p "$DEST/bin"
-cat > "$DEST/bin/feedlab" <<'EOF'
+cat > "$DEST/bin/feedlab-lsc" <<'EOF'
 #!/bin/sh
-# FeedLab (Linux). Options: --browser (default browser instead of the window), --server-only --port N, --selftest
+# FeedLab LSC (Linux). Options: --browser (default browser instead of the window), --server-only --port N, --selftest
 HERE=$(dirname "$(readlink -f "$0")")
 export PYTHONNOUSERSITE=1
 unset PYTHONHOME PYTHONPATH
 exec "$HERE/../python/bin/python3" -m feedlab.desktop "$@"
 EOF
-chmod 755 "$DEST/bin/feedlab"
-mkdir -p "$STAGE/usr/bin" "$STAGE/usr/share/applications" "$STAGE/usr/share/doc/feedlab"
-ln -s /opt/feedlab/bin/feedlab "$STAGE/usr/bin/feedlab"
-cp "$ROOT/linux/feedlab.desktop" "$STAGE/usr/share/applications/"
-cp "$ROOT/LICENSE" "$STAGE/usr/share/doc/feedlab/copyright"
-"$BPY" - "$ROOT/windows/feedlab.ico" "$STAGE/usr/share/icons/hicolor" "$DEST/feedlab.png" <<'EOF'
+chmod 755 "$DEST/bin/feedlab-lsc"
+mkdir -p "$STAGE/usr/bin" "$STAGE/usr/share/applications" "$STAGE/usr/share/doc/feedlab-lsc"
+ln -s /opt/feedlab-lsc/bin/feedlab-lsc "$STAGE/usr/bin/feedlab-lsc"
+cp "$ROOT/linux/feedlab-lsc.desktop" "$STAGE/usr/share/applications/"
+cp "$ROOT/LICENSE" "$STAGE/usr/share/doc/feedlab-lsc/copyright"
+"$BPY" - "$ROOT/windows/feedlab.ico" "$STAGE/usr/share/icons/hicolor" "$DEST/feedlab-lsc.png" <<'EOF'
 import sys
 from pathlib import Path
 from PIL import Image
@@ -99,15 +99,15 @@ ico = Image.open(sys.argv[1])
 ico.size = max(ico.info.get("sizes", [ico.size]))
 big = ico.convert("RGBA")
 for s in (256, 128, 64, 48, 32, 16):
-    p = Path(sys.argv[2]) / f"{s}x{s}" / "apps" / "feedlab.png"
+    p = Path(sys.argv[2]) / f"{s}x{s}" / "apps" / "feedlab-lsc.png"
     p.parent.mkdir(parents=True, exist_ok=True)
     big.resize((s, s), Image.LANCZOS).save(p)
 big.resize((256, 256), Image.LANCZOS).save(sys.argv[3])
 EOF
 
-# 5. precompile (paths as installed in /opt/feedlab) and self-test with the bundled interpreter
+# 5. precompile (paths as installed in /opt/feedlab-lsc) and self-test with the bundled interpreter
 "$BPY" -m compileall -q -j 0 -s "$STAGE" -p / "$DEST/app" "$DEST/python/lib/python$PYVER" > /dev/null
-( cd / && HOME=$(mktemp -d) "$DEST/bin/feedlab" --selftest )
+( cd / && HOME=$(mktemp -d) "$DEST/bin/feedlab-lsc" --selftest )
 
 # 6. Debian package (optional)
 FILES=()
@@ -117,7 +117,7 @@ SIZE=$(du -sk --exclude=DEBIAN "$STAGE" | cut -f1)
 sed -e "s/@VERSION@/$VERSION/" -e "s/@SIZE@/$SIZE/" "$ROOT/linux/control.in" > "$STAGE/DEBIAN/control"
 find "$STAGE" -type d -exec chmod 755 {} +
 chmod -R go-w "$STAGE"
-DEB="$DIST/feedlab_${VERSION}_amd64.deb"
+DEB="$DIST/feedlab-lsc_${VERSION}_amd64.deb"
 rm -f "$DEB"
 dpkg-deb --root-owner-group -Zxz -z6 --build "$STAGE" "$DEB"
 FILES+=("$(basename "$DEB")")
@@ -132,13 +132,13 @@ if [ "$APPIMAGE" = 1 ]; then
       "https://github.com/AppImage/appimagetool/releases/download/$APPIMAGETOOL_VERSION/appimagetool-x86_64.AppImage"
     chmod +x "$TOOL"
   fi
-  APPDIR="$ROOT/build/linux/FeedLab.AppDir"
+  APPDIR="$ROOT/build/linux/FeedLab-LSC.AppDir"
   cp -a "$DEST" "$APPDIR"
-  printf '%s\n' '#!/bin/sh' 'HERE=$(dirname "$(readlink -f "$0")")' 'exec "$HERE/bin/feedlab" "$@"' > "$APPDIR/AppRun"
+  printf '%s\n' '#!/bin/sh' 'HERE=$(dirname "$(readlink -f "$0")")' 'exec "$HERE/bin/feedlab-lsc" "$@"' > "$APPDIR/AppRun"
   chmod 755 "$APPDIR/AppRun"
-  cp "$ROOT/linux/feedlab.desktop" "$APPDIR/feedlab.desktop"
-  ln -s feedlab.png "$APPDIR/.DirIcon"
-  NAME="FeedLab-$VERSION-x86_64.AppImage"
+  cp "$ROOT/linux/feedlab-lsc.desktop" "$APPDIR/feedlab-lsc.desktop"
+  ln -s feedlab-lsc.png "$APPDIR/.DirIcon"
+  NAME="FeedLab-LSC-$VERSION-x86_64.AppImage"
   # APPIMAGE_EXTRACT_AND_RUN: appimagetool itself runs without FUSE (containers, CI)
   ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$TOOL" --no-appstream "$APPDIR" "$DIST/$NAME"
   FILES+=("$NAME")

@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from . import efficiency, geometry, materials, modematch, noise, patterns, reflector
+from . import efficiency, geometry, materials, modematch, noise, patterns, reflector, rxchain
 from .waveguide import wavelength_mm
 
 OBJECTIVES = {
@@ -42,7 +42,15 @@ TUNABLE = {
     "diagonal_horn": [("side", "Lato dell'apertura", 0.25), ("axial_length", "Lunghezza", 0.4)],
 }
 
+# choke feeds have no fast model (the coaxial choke is not a stack of round guides): their dimensions are swept
+# only with openEMS («Sweep di un parametro»). The choke setback is the dimension to tune for the dish f/D (W1GHZ
+# MUD 2006; KB2SA 2024 §8: 15-30 mm on 23 cm, «this dimension should be tuned to maximize sun to cold sky»)
+_CHOKE_TUNABLE = [("ring_setback", "Arretramento del choke", 1.0), ("ring_depth", "Profondità del choke", 0.3),
+                  ("ring_width", "Larghezza del choke", 0.3), ("horn_diam", "Ø tromba", 0.12)]
+OEMS_TUNABLE = {**TUNABLE, "ve4ma": _CHOKE_TUNABLE, "chaparral": _CHOKE_TUNABLE, "kb2sa": _CHOKE_TUNABLE}
+
 PARAM_FROM_GEOM = {  # override key -> key in geometry.params
+    "horn_diam": "horn_diam", "ring_setback": "ring_setback", "ring_depth": "ring_depth", "ring_width": "ring_width",
     "diam": "diam", "length": "length", "B": "B_aperture", "C": "C_phasing", "alpha": "flare_half_deg",
     "A": "A_input", "Dap": "D_aperture", "flare_length": "flare_length", "Ds": "Ds_step", "D": "D_aperture",
     "aperture_H": "aperture_H", "aperture_E": "aperture_E", "axial_length": "axial_length", "side": "side",
@@ -64,6 +72,13 @@ class Scenario:
     feedline_loss_db: float = 0.0   # loss between feed and LNA/PA
     offset_spill_ground_frac: float = 0.25   # offset feed points to the sky: small part of spillover sees ground
     material: str = "Ottone CuZn39Pb3"
+    # FeedLab LSC receive chain (feedlab.rxchain): mesh dish, feed support struts, isolation between two probes
+    mesh_mm: float | None = None
+    wire_mm: float | None = None
+    struts_n: int = 0
+    strut_w_mm: float = 0.0
+    strut_mat: str = "none"
+    port_iso_db: float | None = None          # None = one probe
 
 
 @dataclass
@@ -138,21 +153,26 @@ def performance(kind: str, f_ghz: float, sc: Scenario, geo, pat: patterns.Patter
         ohm = 0.0
     else:
         ohm = materials.feed_ohmic_loss_db(geo.staircase(lam / 10), f_ghz, mat)
-    line = 10 ** (-(sc.feedline_loss_db + ohm) / 10)
+    loss_db = sc.feedline_loss_db + ohm
+    line = 10 ** (-loss_db / 10)
+    leak = rxchain.mesh_leakage(sc.mesh_mm, sc.wire_mm, lam)
+    struts = rxchain.Struts(int(sc.struts_n or 0), float(sc.strut_w_mm or 0.0), sc.strut_mat or "none")
+    eta_tot *= (1 - leak) * struts.efficiency(sc.D_mm)
     G = reflector.gain_dbi(sc.D_mm, lam, max(eta_tot * line, 1e-6))
     tsky = noise.sky_temp(sc.elev_deg, sc.zenith_atten_db, f_ghz=f_ghz)
     if sc.dish_kind == "prime":
-        ta = noise.antenna_temp_prime_focus(pat, sc.fD, sc.elev_deg, tsky, sc.t_ground, n_phi=72)
+        ta = noise.antenna_temp_prime_focus(pat, sc.fD, sc.elev_deg, tsky, sc.t_ground, n_phi=72, mesh_leakage=leak)
     else:
         spill_T = sc.offset_spill_ground_frac * sc.t_ground + (1 - sc.offset_spill_ground_frac) * tsky
-        ta = e.spillover * tsky + (1 - e.spillover) * spill_T
-    t_sys = ta * line + (1 - line) * 290.0 + sc.t_rx_K
+        ta = e.spillover * (tsky * (1 - leak) + sc.t_ground * leak) + (1 - e.spillover) * spill_T
+    ta += struts.noise_K(sc.D_mm, sc.t_ground)
+    ts = rxchain.system_temp(ta, loss_db, sc.t_rx_K, rxchain.isolation_noise_K(sc.port_iso_db))
+    ts.update(struts=struts.noise_K(sc.D_mm, sc.t_ground), struts_eff=struts.efficiency(sc.D_mm), leak=leak)
+    t_sys = ts["sys"]
     gt = G - 10 * math.log10(t_sys)
     params = {k: float(geo.params[PARAM_FROM_GEOM[k]]) for k, _, _ in TUNABLE.get(kind, [])}
     return Result(params, eta_tot * line, e.spillover, e.illumination, e.phase, e.polarization, e.blockage,
-                  e.edge_taper_db, G, ta, gt, s11, pc * lam, ohm, pat, modes,
-                  dict(ant=ta * line, line=(1 - line) * 290.0, rx=sc.t_rx_K, sys=t_sys,
-                       loss_db=sc.feedline_loss_db + ohm, t_ant=ta))
+                  e.edge_taper_db, G, ta, gt, s11, pc * lam, ohm, pat, modes, ts)
 
 
 STEP_HORNS = ("pickett_potter", "skobelev")
@@ -239,7 +259,8 @@ def advice(r: Result, base: Result | None, sc: Scenario, objective: str, kind: s
         tips.append("Per il G/T: preferisci un feed con f/D ottimo un po' maggiore della tua parabola (W1GHZ 2014); "
                     "su offset il W2IMU da 1.88λ ha dato +2.3 dB di sole rispetto a 1.34λ (W1GHZ 2024).")
         if sc.feedline_loss_db > 0:
-            tips.append(f"Linea feed→LNA {sc.feedline_loss_db:.2f} dB: ogni 0.1 dB peggiora il G/T di ~0.1–0.5 dB. "
+            c01 = rxchain.gt_cost_of_loss_db(0.1, r.t_ant, sc.t_rx_K)
+            tips.append(f"Linea feed→LNA {sc.feedline_loss_db:.2f} dB: " + f"con questa antenna ogni 0,1 dB costa {c01:.2f} dB di G/T (KB2SA). "
                         "Monta l'LNA direttamente sul feed.")
         if sc.t_rx_K > 100:
             tips.append("Il ricevitore domina il rumore: abbassare NF rende più di qualunque ritocco al feed.")

@@ -22,7 +22,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import efficiency, noise, reflector
+from . import efficiency, noise, reflector, rxchain
 from .patterns import Pattern, save_w1ghz_dat
 
 DEG = math.pi / 180.0
@@ -129,6 +129,7 @@ class DeepResult:
     mesh: dict = field(default_factory=dict)
     timing: dict = field(default_factory=dict)
     path: str = ""
+    s21: np.ndarray | None = None      # two probes: wave out of the other port's load (FeedLab LSC)
 
     @property
     def f0(self) -> float:
@@ -168,7 +169,8 @@ def load(path: str | Path) -> DeepResult:
                      _cplx(x, "Ep"), float(x.get("Prad", np.nan)), float(x.get("Pacc", np.nan)),
                      float(x.get("Dmax_dbi", np.nan)))
     return DeepResult(d.get("meta", {}), freq, s11, zin, pacc, ffs, sph, d.get("config", {}), d.get("geometry", {}),
-                      d.get("mesh", {}), d.get("timing", {}), str(path))
+                      d.get("mesh", {}), d.get("timing", {}), str(path),
+                      _cplx(d, "s21") if "s21_re" in d else None)
 
 
 # ------------------------------------------------------------------ metrics
@@ -245,6 +247,13 @@ class DishSpec:
     t_ground: float = 290.0
     block_diam_mm: float = 0.0      # feed + support blockage (prime focus)
     offset_spill_ground_frac: float = 0.25
+    # FeedLab LSC receive chain (feedlab.rxchain)
+    mesh_mm: float | None = None
+    wire_mm: float | None = None
+    struts_n: int = 0
+    strut_w_mm: float = 0.0
+    strut_mat: str = "none"
+    port_iso_db: float | None = None
 
 
 def phase_center(p: Pattern, fD: float, lam_mm: float, block: float = 0.0) -> dict:
@@ -266,7 +275,80 @@ def phase_center(p: Pattern, fD: float, lam_mm: float, block: float = 0.0) -> di
     return out
 
 
-def dish_performance(p: Pattern, f_ghz: float, dish: DishSpec) -> dict:
+def _antenna_temp(pp: Pattern, dish: DishSpec, tsky: float, spill: float, leak: float = 0.0) -> float:
+    if dish.kind == "prime":
+        return noise.antenna_temp_prime_focus(pp, dish.fD, dish.elev_deg, tsky, dish.t_ground, n_phi=72,
+                                              mesh_leakage=leak)
+    spill_T = dish.offset_spill_ground_frac * dish.t_ground + (1 - dish.offset_spill_ground_frac) * tsky
+    return spill * (tsky * (1 - leak) + dish.t_ground * leak) + (1 - spill) * spill_T
+
+
+def focus_scan(p: Pattern, f_ghz: float, dish: DishSpec, d0_lambda: float, span_mm: float | None = None,
+               n: int = 31) -> dict:
+    """Gain and G/T with the feed moved along the axis around its phase centre (KB2SA §6.5: the best position for
+    receive, max G/T, is not the best for transmit, max G). Positions are the distance of the dish focus from the
+    feed aperture plane (mm, + = in front of the aperture, − = inside the feed).
+
+    Moving the feed changes two things: the phase error over the dish (defocus, from the far-field phase of the
+    pattern) and the angle under which the feed sees the rim (geometry: a feed moved away from the dish sees the rim
+    under a smaller angle, so more spillover to the warm ground but a flatter illumination). The second one is what makes
+    the receive optimum (less noise) differ from the transmit one (more gain)."""
+    import dataclasses
+    lam = C0 / (f_ghz * 1e9) * 1e3
+    blk = dish.block_diam_mm / dish.D_mm if dish.kind == "prime" and dish.block_diam_mm else 0.0
+    span = span_mm if span_mm is not None else 0.5 * lam
+    tsky = noise.sky_temp(dish.elev_deg, dish.zenith_db, f_ghz=f_ghz)
+    trx = noise.receiver_temp(dish.nf_db)
+    leak = rxchain.mesh_leakage(dish.mesh_mm, dish.wire_mm, lam)
+    struts = rxchain.Struts(int(dish.struts_n or 0), float(dish.strut_w_mm or 0.0), dish.strut_mat or "none")
+    k = (reflector.ruze(dish.rms_mm, lam) * 10 ** (-dish.line_loss_db / 10) * (1 - leak)
+         * struts.efficiency(dish.D_mm))
+    iso = rxchain.isolation_noise_K(dish.port_iso_db)
+    f_mm = dish.fD * dish.D_mm
+    h0 = f_mm - dish.D_mm ** 2 / (16 * f_mm)          # focus → rim plane, along the axis (negative if f/D < 0.25)
+    pos, g, gt = [], [], []
+    for d_mm in np.linspace(d0_lambda * lam - span, d0_lambda * lam + span, n):
+        pp = p.shifted(d_mm / lam)
+        e = efficiency.dish_efficiency(pp, dish.fD, blk)
+        # rim angle seen from the moved feed (d > d0: the feed is farther from the dish)
+        h = h0 + (d_mm - d0_lambda * lam)
+        psi = math.atan2(dish.D_mm / 2, h)
+        fD_eff = 1 / (4 * math.tan(psi / 2))
+        e_g = efficiency.dish_efficiency(pp, fD_eff, blk) if abs(fD_eff - dish.fD) > 1e-6 else e
+        # gain: phase from the real dish, spillover and taper from the angle the feed sees
+        total = e.total * (e_g.spillover * e_g.illumination) / max(e.spillover * e.illumination, 1e-12)
+        G = reflector.gain_dbi(dish.D_mm, lam, max(total * k, 1e-9))
+        ta = (_antenna_temp(pp, dataclasses.replace(dish, fD=fD_eff), tsky, e_g.spillover, leak)
+              + struts.noise_K(dish.D_mm, dish.t_ground))
+        tsys = rxchain.system_temp(ta, dish.line_loss_db, trx, iso)["sys"]
+        pos.append(float(d_mm)); g.append(float(G)); gt.append(float(G - 10 * math.log10(tsys)))
+
+    # the samples carry small steps (the rim angle falls between pattern samples): fit a smooth curve
+    x = np.asarray(pos)
+    xf = np.linspace(x[0], x[-1], 801)
+
+    def smooth(y):
+        return np.polyval(np.polyfit(x - x.mean(), np.asarray(y), 4), xf - x.mean())
+
+    def peak(ys):
+        i = int(np.argmax(ys))
+        return float(xf[i]), float(ys[i])
+
+    def drop_10mm(ys, x0, y0):
+        """dB lost 10 mm away from the best position (the worse side)."""
+        return float(y0 - min(np.interp(x0 - 10, xf, ys), np.interp(x0 + 10, xf, ys)))
+    gs, gts = smooth(g), smooth(gt)
+    tx, g_tx = peak(gs)
+    rx, gt_rx = peak(gts)
+    return {"pos_mm": pos, "gain_dbi": g, "g_over_t_db": gt, "fit_mm": xf.tolist(), "gain_fit": gs.tolist(),
+            "gt_fit": gts.tolist(), "best_tx_mm": tx, "best_rx_mm": rx,
+            "tx_drop_10mm_db": drop_10mm(gs, tx, g_tx), "rx_drop_10mm_db": drop_10mm(gts, rx, gt_rx),
+            "rx_cost_at_tx_db": float(gt_rx - np.interp(tx, xf, gts)),
+            "tx_cost_at_rx_db": float(g_tx - np.interp(rx, xf, gs)),
+            "edge": bool(min(tx, rx) <= xf[0] + 1e-6 or max(tx, rx) >= xf[-1] - 1e-6)}
+
+
+def dish_performance(p: Pattern, f_ghz: float, dish: DishSpec, with_focus: bool = False) -> dict:
     """Efficiency (decomposed), gain, antenna temperature and G/T with the feed at its phase centre."""
     lam = C0 / (f_ghz * 1e9) * 1e3
     blk = dish.block_diam_mm / dish.D_mm if dish.kind == "prime" and dish.block_diam_mm else 0.0
@@ -275,22 +357,24 @@ def dish_performance(p: Pattern, f_ghz: float, dish: DishSpec) -> dict:
     e = efficiency.dish_efficiency(pp, dish.fD, blk)
     ruze = reflector.ruze(dish.rms_mm, lam)
     line = 10 ** (-dish.line_loss_db / 10)
-    eta = e.total * ruze * line
+    leak = rxchain.mesh_leakage(dish.mesh_mm, dish.wire_mm, lam)
+    struts = rxchain.Struts(int(dish.struts_n or 0), float(dish.strut_w_mm or 0.0), dish.strut_mat or "none")
+    eta = e.total * ruze * line * (1 - leak) * struts.efficiency(dish.D_mm)
     G = reflector.gain_dbi(dish.D_mm, lam, max(eta, 1e-9))
     tsky = noise.sky_temp(dish.elev_deg, dish.zenith_db, f_ghz=f_ghz)
-    if dish.kind == "prime":
-        ta = noise.antenna_temp_prime_focus(pp, dish.fD, dish.elev_deg, tsky, dish.t_ground, n_phi=72)
-    else:
-        spill_T = dish.offset_spill_ground_frac * dish.t_ground + (1 - dish.offset_spill_ground_frac) * tsky
-        ta = e.spillover * tsky + (1 - e.spillover) * spill_T
+    ta = _antenna_temp(pp, dish, tsky, e.spillover, leak) + struts.noise_K(dish.D_mm, dish.t_ground)
     trx = noise.receiver_temp(dish.nf_db)
-    tsys = ta * line + (1 - line) * 290.0 + trx
+    ts = rxchain.system_temp(ta, dish.line_loss_db, trx, rxchain.isolation_noise_K(dish.port_iso_db))
+    ts.update(struts=struts.noise_K(dish.D_mm, dish.t_ground), struts_eff=struts.efficiency(dish.D_mm), leak=leak)
+    tsys = ts["sys"]
+    focus = focus_scan(p, f_ghz, dish, pc["d_lambda"]) if with_focus else None
     curve = efficiency.efficiency_vs_fD(pp, np.arange(0.25, 1.505, 0.01), blk)
     best = max(curve, key=lambda x: x.total)
     beam = efficiency.dish_beam(pp, dish.fD, dish.D_mm, lam, blk)
     return {"phase_center": pc, "eff": e.as_dict(), "eta_total": eta, "hpbw_deg": beam.hpbw_deg,
             "hpbw_E_deg": beam.hpbw_E_deg, "hpbw_H_deg": beam.hpbw_H_deg, "sidelobe_db": beam.first_sidelobe_db, "ruze": ruze, "gain_dbi": G, "t_sky": tsky,
             "t_ant": ta, "t_rx": trx, "t_sys": tsys, "g_over_t_db": G - 10 * math.log10(tsys),
+            "tsys": ts, "mesh_leak": leak, "struts_eff": struts.efficiency(dish.D_mm), "focus": focus,
             "best_fD": best.fD, "best_eta": best.total,
             "curve": {"fD": [c.fD for c in curve], "total": [c.total for c in curve], "spill": [c.spillover for c in curve],
                       "illum": [c.illumination for c in curve], "phase": [c.phase for c in curve],
@@ -311,7 +395,7 @@ def analyze(r: DeepResult, dish: DishSpec) -> dict:
                    "t_ant": dp["t_ant"], "best_fD": dp["best_fD"]})
         out["per_freq"].append(pm)
     ff0 = r.ff_at(r.f0)
-    out["f0_detail"] = dish_performance(ff0.pattern(), ff0.f_ghz, dish)
+    out["f0_detail"] = dish_performance(ff0.pattern(), ff0.f_ghz, dish, with_focus=True)
     # spread of the phase centre over the band (the feed can only sit in one place)
     pcs = [x["pc_mm"] for x in out["per_freq"]]
     out["pc_spread_mm"] = float(max(pcs) - min(pcs)) if pcs else float("nan")
@@ -566,7 +650,7 @@ Spostamento nella banda: {f(a['pc_spread_mm'])} mm.</p>
 <tr><th class=k>HPBW parabola (E / H)</th><td>{f(d0['hpbw_E_deg'], 3)}° / {f(d0['hpbw_H_deg'], 3)}°</td>
 <th class=k>Primo lobo laterale</th><td>{f(d0['sidelobe_db'], 1)} dB</td></tr>
 <tr><th class=k>T sistema</th><td>{f(d0['t_sys'], 1)} K</td><th class=k>G/T</th><td>{f(d0['g_over_t_db'])} dB/K</td></tr></table>
-<p style="color:#777;font-size:12px">Generato da FeedLab. Simulazione FDTD openEMS; efficienza con il metodo
+<p style="color:#777;font-size:12px">Generato da FeedLab LSC. Simulazione FDTD openEMS; efficienza con il metodo
 Kildal/W1GHZ sui tagli E/H (ipotesi BOR1).</p></body></html>"""
     from . import i18n
     html = i18n.tr(html).replace('<html lang="it">', f'<html lang="{i18n.get_lang()}">')

@@ -90,6 +90,10 @@ class openEMS:
         assert mode.startswith("TE") and len(mode) == 4 and a > 0 and b > 0
         return _Port(self.f0)
 
+    def AddLumpedPort(self, nr, R, start, stop, p_dir, excite=0, **kw):
+        assert R > 0 and p_dir in ("x", "y", "z") and all(a != b for a, b in zip(start, stop))
+        return _Port(self.f0)
+
     def CreateNF2FFBox(self, name, start, stop, directions=None, **kw):
         return _NF2FF()
 

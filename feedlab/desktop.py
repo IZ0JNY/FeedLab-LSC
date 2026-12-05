@@ -27,7 +27,7 @@ NO_WINDOW = 0x08000000 if IS_WIN else 0
 
 def config_dir() -> Path:
     base = os.environ.get("APPDATA") or str(Path.home() / ".config")
-    p = Path(base) / "FeedLab"
+    p = Path(base) / "FeedLab-LSC"
     p.mkdir(parents=True, exist_ok=True)
     return p
 
@@ -44,8 +44,8 @@ def python_exe() -> str:
 # the program: entry script, window title, AppUserModelID (same as the installer's shortcuts: the taskbar
 # shows their icon), icon file and name used in messages
 APPS = {
-    "feedlab": dict(main="feedlab_main.py", title="FeedLab LSC — Laboratorio di Progettazione di feed/illuminatori a microonde",
-                    app_id="IZ0JNY.FeedLab", ico="feedlab.ico", name="FeedLab", emoji="📡"),
+    "feedlab": dict(main="feedlab_main.py", title="FeedLab LSC — feed per parabole a 23, 13, 9 e 6 cm",
+                    app_id="IZ0JNY.FeedLabLSC", ico="feedlab.ico", name="FeedLab LSC", emoji="📡"),
 }
 APP = APPS["feedlab"]
 APP_ID = APP["app_id"]

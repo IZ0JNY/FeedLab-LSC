@@ -20,6 +20,7 @@ CONTRIBUTORS: list[tuple[str, str]] = [
     ("Luis CT1DMK", "feedback e prove di FeedLab (0.4.32)"),
     ("Barry VE4MA", "feedback sulla 0.4.34: sezione a quarto della tromba diagonale, nota OE2IGL sulle parabole "
                     "prime focus, flangia WR-22 rotonda nel modello 3D (0.4.35)"),
+    ("Bill Siino KB2SA", "modello feed + parabola insieme, G/T in funzione dell'elevazione, codice ANTC e tabelle (0.2.0)"),
 ]
 
 TECH_SOURCES = [
@@ -36,6 +37,17 @@ TECH_SOURCES = [
     ("P. D. Potter (1963), H. M. Pickett et al. (1984), Skobelev", "horn dual-mode", "", ""),
     ("Kumar, Barry VE4MA, Wohlleben (Chaparral), G3RPE, Granet", "feed a choke, tromba rettangolare per f/D, Cassegrain/Gregorian",
      "", ""),
+    ("Bill KB2SA", "*High performance 1.9m station for 23cm EME* (2024)",
+     "feed a un choke profondo, arretramento del choke, supporti del feed, isolamento delle sonde, perdita sonda → LNA, "
+     "posizione del feed in RX e TX, taratura col sole e col cielo freddo", ""),
+    ("Bill Siino KB2SA", "metodo feed + parabola nello stesso modello full-wave (CST)",
+     "interazione tra feed e parabola su guadagno, S12, rapporto assiale e lobo; G/T in funzione dell'elevazione dal lobo intero", ""),
+    ("Martin Macaš, Rastislav Galuščák", "*ANTC*, codice Matlab per la temperatura d'antenna (2009)",
+     "temperatura d'antenna e G/T in funzione dell'elevazione dal campo lontano CST, tabella di temperatura di brillanza", ""),
+    ("T. Y. Otoshi (JPL)", "*Radio Frequency Transmission Through Wire Mesh*, Artech House 2008",
+     "trasmissione e perdita delle parabole a rete", ""),
+    ("J. W. M. Baars", "*The Paraboloidal Reflector Antenna in Radio Astronomy and Communication*, Springer 2007",
+     "ombra e diffusione dei supporti del feed", ""),
     ("J. Ruze (1966), Hammerstad & Bekkadal", "perdita per errori di superficie, rugosità e perdite ohmiche", "", ""),
     ("Al W5LUA", "*The Excitement & Challenges of 24 GHz EME* (2012), con i calcolatori VK3UM",
      "feed W2IMU modificato a 24 GHz, perdita di percorso EME, rumore di Sole e Luna, assorbimento atmosferico", ""),
@@ -103,7 +115,7 @@ def dish_sources() -> list[str]:
 def render(st, header: bool = True) -> None:
     if header:
         st.header("ℹ️ Credits")
-    st.markdown(f"**FeedLab LSC — Laboratorio di Progettazione di feed/illuminatori a microonde**  \n"
+    st.markdown(f"**FeedLab LSC — feed per parabole a 23, 13, 9 e 6 cm**  \n"
                 f"Versione **{__version__}**")
     st.markdown(f"Software sviluppato da **{AUTHOR}**  \n"
                 f"✉️ [{EMAIL}](mailto:{EMAIL}) · GitHub: [{REPO.split('//')[1]}]({REPO})")

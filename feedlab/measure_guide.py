@@ -9,55 +9,51 @@ GUIDE = {
     "s11": {
         "it": """
 **Cosa serve**
-- Uno strumento che copra la banda del feed: un VNA (anche usato, da laboratorio o club) oppure il metodo
-  scalare, più economico: generatore a sweep (es. LMX2595 fino a 19 GHz), accoppiatore direzionale o ponte di
-  ROS per la banda, rivelatore di potenza (es. LTC5596 fino a 40 GHz) e un PC che legge frequenza e livello.
-  NanoVNA e LiteVNA arrivano a circa 6 GHz: in banda 10 GHz e oltre non bastano da soli.
-- Il cavo più corto possibile, un buon adattatore coassiale-guida per la guida della tua banda e, se la usi in
-  stazione, la piastrina λ/4 montata come sarà in esercizio.
+- Uno strumento che copra la banda del feed: da 1,2 a 6 GHz bastano un NanoVNA o un LiteVNA, oppure un VNA da
+  laboratorio o del club.
+- Il cavo più corto possibile, con un connettore adatto a quello del feed (N o SMA); un adattatore di qualità se
+  servono generi diversi.
 
 **Calibrazione**
-1. Calibra (Open, Short, Load) **al piano della flangia**, cioè alla fine del cavo e dell'adattatore: in guida
-   servono un corto (una piastra piana) e un carico adattato in guida.
+1. Calibra (Open, Short, Load) **alla fine del cavo**, sul connettore che andrà sul feed (con l'adattatore,
+   se lo usi).
 2. Se puoi calibrare solo al connettore del cavo, misura a parte la perdita di cavo + adattatore (in sola
    andata) e inseriscila nel campo *Perdita di cavo e adattatore*: FeedLab corregge la misura di 2× quel valore.
-3. Con il metodo scalare: misura prima la potenza riflessa con il corto sulla flangia (0 dB di riferimento),
-   poi con il feed. La differenza, in dB, è S11.
+3. La sonda si rifinisce qui: accorciala a piccoli passi (mezzo millimetro) finché il minimo di S11 cade
+   sulla frequenza di lavoro.
 
 **Misura**
-1. Monta il feed sull'adattatore e stringi tutte le viti: una fessura di pochi centesimi sposta la risonanza.
+1. Monta il connettore e il fondo (backshort) e stringi tutte le viti: un contatto incerto sposta la risonanza.
 2. Punta la bocca del feed verso il cielo o verso un assorbitore, con niente davanti per almeno 1 m (mani, tavolo,
    soffitto metallico): ciò che sta davanti riflette e rientra nel feed.
 3. Imposta la banda di FeedLab (f0 ± 5-10 %) con almeno 201 punti e una media di 4-8 letture.
 4. Salva il file **Touchstone .s1p** (o un CSV con frequenza e S11 in dB) e caricalo qui sotto.
-5. Ripeti dopo aver tolto e rimontato il feed: se le due curve differiscono di più di 1-2 dB il problema è
-   meccanico (giunzione, viti), non il progetto.
+5. Ripeti dopo aver smontato e rimontato il fondo: se le due curve differiscono di più di 1-2 dB il problema è
+   meccanico (contatti, viti), non il progetto.
 """,
         "en": """
 **What you need**
-- An instrument covering the band of the feed: a VNA (even a used one, from a lab or a club) or the cheaper
-  scalar method: a sweep generator (e.g. LMX2595, up to 19 GHz), a directional coupler or SWR bridge for the band,
-  a power detector (e.g. LTC5596, up to 40 GHz) and a PC reading frequency and level.
-  NanoVNA and LiteVNA reach about 6 GHz: on 10 GHz and up they are not enough on their own.
-- The shortest possible cable, a good coax-to-waveguide adapter for the guide of your band and, if you use it in
-  the station, the λ/4 plate mounted as it will be in use.
+- An instrument covering the band of the feed: from 1.2 to 6 GHz a NanoVNA or a LiteVNA is enough, or a lab or
+  club VNA.
+- The shortest possible cable, with a connector that mates with the feed's (N or SMA); a good adapter if the
+  genders differ.
 
 **Calibration**
-1. Calibrate (Open, Short, Load) **at the flange plane**, i.e. at the end of the cable and adapter: in waveguide
-   you need a short (a flat plate) and a matched waveguide load.
+1. Calibrate (Open, Short, Load) **at the end of the cable**, on the connector that goes on the feed (with the
+   adapter, if you use one).
 2. If you can only calibrate at the cable connector, measure the loss of cable + adapter (one way) separately and
    enter it in *Cable and adapter loss*: FeedLab corrects the measurement by twice that value.
-3. With the scalar method: first measure the reflected power with the short on the flange (0 dB reference), then
-   with the feed. The difference, in dB, is S11.
+3. The probe is trimmed here: shorten it in small steps (half a millimetre) until the S11 minimum falls on the
+   working frequency.
 
 **Measurement**
-1. Mount the feed on the adapter and tighten every screw: a gap of a few hundredths of a mm moves the resonance.
+1. Mount the connector and the back plate (backshort) and tighten every screw: a poor contact moves the resonance.
 2. Point the mouth of the feed at the sky or at an absorber, with nothing in front of it for at least 1 m (hands,
    table, metal ceiling): whatever is in front reflects back into the feed.
 3. Set FeedLab's band (f0 ± 5-10 %) with at least 201 points and an average of 4-8 readings.
 4. Save the **Touchstone .s1p** file (or a CSV with frequency and S11 in dB) and load it below.
-5. Repeat after removing and remounting the feed: if the two curves differ by more than 1-2 dB the problem is
-   mechanical (joint, screws), not the design.
+5. Repeat after removing and remounting the back plate: if the two curves differ by more than 1-2 dB the problem
+   is mechanical (contacts, screws), not the design.
 """,
     },
     "pattern": {
@@ -134,9 +130,9 @@ GUIDE = {
 **Sun noise**
 1. Con la stessa elevazione, punta il Sole e cerca il massimo con piccoli spostamenti in azimut ed elevazione.
 2. Y = P_Sole − P_cielo (dB), letto subito dopo il cielo freddo.
-3. Il flusso solare del giorno, alla tua frequenza o a 8.8 e 15.4 GHz (FeedLab interpola), è pubblicato dalle
+3. Il flusso solare del giorno a 1415, 2695 e 4995 MHz (FeedLab interpola alla tua frequenza) è pubblicato dalle
    stazioni RSTN (Learmonth, San Vito, Sagamore Hill, Palehua): usa il valore di mezzogiorno più vicino all'ora
-   della misura. Il flusso a 10.7 cm (2.8 GHz) non va bene alle microonde.
+   della misura. Il flusso a 10,7 cm (2800 MHz, Penticton) va bene per 13 e 9 cm.
 4. Ripeti in giorni diversi: uno scarto stabile indica la stazione, uno che cambia indica il Sole.
 """,
         "en": """
@@ -157,10 +153,62 @@ GUIDE = {
 **Sun noise**
 1. At the same elevation, point at the Sun and look for the maximum with small moves in azimuth and elevation.
 2. Y = P_sun − P_sky (dB), read right after the cold sky.
-3. The solar flux of the day, at your frequency or at 8.8 and 15.4 GHz (FeedLab interpolates), is published by the
-   RSTN stations (Learmonth, San Vito, Sagamore Hill, Palehua): use the noon value closest to the time of the
-   measurement. The 10.7 cm (2.8 GHz) flux is not right at microwaves.
+3. The solar flux of the day at 1415, 2695 and 4995 MHz (FeedLab interpolates to your frequency) is published by
+   the RSTN stations (Learmonth, San Vito, Sagamore Hill, Palehua): use the noon value closest to the time of the
+   measurement. The 10.7 cm flux (2800 MHz, Penticton) is fine for 13 and 9 cm.
 4. Repeat on different days: a steady difference points to the station, one that changes points to the Sun.
+""",
+    },
+    "tuning": {
+        "it": """
+Si regola la stazione per il **massimo rapporto Sole / cielo freddo**, non per il massimo del Sole: il massimo del
+Sole è il massimo guadagno (TX), il massimo del rapporto è il massimo G/T (RX). I due punti di solito non
+coincidono (KB2SA, «High performance 1.9m station for 23cm EME», 2024, §9).
+
+**Prima di cominciare**
+- Monta il feed con le quote di FeedLab e con il fuoco della parabola dove lo indica FeedLab (nell'analisi
+  openEMS: «Posizione del feed»). Con i feed a choke il fuoco cade spesso dentro il feed (KB2SA: 65 mm a 23 cm).
+- Il cielo freddo è il punto di cielo più silenzioso, **sopra 60° di elevazione** e senza ostacoli nel lobo
+  (anche alberi lontani fanno rumore). Il Sole va misurato **sopra 40°**, così il terreno conta poco.
+
+**Taratura**
+1. Leggi il rumore sul cielo freddo, poi sul Sole: annota la differenza in dB.
+2. Sposta il **feed** avanti e indietro a **passi di 10 mm** e ripeti: tieni la posizione con la differenza più
+   alta.
+3. Con un feed a choke, sposta l'**arretramento del choke** a **passi di 5 mm** e ripeti.
+4. Rifai i punti 2 e 3 più volte: le due regolazioni si influenzano.
+
+**Il ricevitore**
+- AGC, riduttore di rumore (NR) e noise blanker (NB) **spenti**, con il preamplificatore montato.
+- Banda del ricevitore normale (per esempio 3 kHz) e **ricevitore lineare**: abbassa il guadagno RF finché sul
+  Sole non c'è saturazione, ma il rumore del cielo freddo deve restare visibile.
+- Il rumore del Sole può variare di 1 dB o più tra una misura e l'altra, e il flusso cambia da un giorno all'altro:
+  confronta le regolazioni a distanza di pochi minuti, ripetendo il punto di partenza. Rumori vicini (tosaerba,
+  soffiatori) alzano il cielo freddo.
+""",
+        "en": """
+Tune the station for the **highest sun / cold sky ratio**, not for the strongest sun: the strongest sun is the
+highest gain (TX), the highest ratio is the highest G/T (RX). The two points usually differ (KB2SA, «High
+performance 1.9m station for 23cm EME», 2024, §9).
+
+**Before you start**
+- Mount the feed with FeedLab's dimensions and with the dish focus where FeedLab puts it (in the openEMS analysis:
+  «Feed position»). With choke feeds the focus is often inside the feed (KB2SA: 65 mm on 23 cm).
+- The cold sky is the quietest point of the sky, **above 60° elevation** and with no obstacles in the beam (even
+  distant trees add noise). Measure the sun **above 40°**, so that the ground counts little.
+
+**Tuning**
+1. Read the noise on the cold sky, then on the sun: write down the difference in dB.
+2. Move the **feed** in and out in **10 mm steps** and repeat: keep the position with the highest difference.
+3. With a choke feed, move the **choke setback** in **5 mm steps** and repeat.
+4. Do steps 2 and 3 again a few times: the two settings affect each other.
+
+**The receiver**
+- AGC, noise reduction (NR) and noise blanker (NB) **off**, with the preamplifier installed.
+- Normal receiver bandwidth (for example 3 kHz) and a **linear receiver**: lower the RF gain until the sun no
+  longer saturates, but the cold sky noise must stay visible.
+- Sun noise can change by 1 dB or more between readings, and the flux changes from day to day: compare settings a
+  few minutes apart, going back to the starting point. Nearby noise (lawn mowers, leaf blowers) raises the cold sky.
 """,
     },
 }

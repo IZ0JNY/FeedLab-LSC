@@ -39,7 +39,7 @@ DETACHED = 0x00000008 | 0x00000200 if IS_WIN else 0   # DETACHED_PROCESS | CREAT
 # ------------------------------------------------------------------ settings & folders
 def config_dir() -> Path:
     base = os.environ.get("APPDATA") if IS_WIN else os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))
-    p = Path(os.environ.get("FEEDLAB_CONFIG", Path(base or Path.home()) / "FeedLab"))
+    p = Path(os.environ.get("FEEDLAB_CONFIG", Path(base or Path.home()) / "FeedLab-LSC"))
     p.mkdir(parents=True, exist_ok=True)
     return p
 
@@ -59,12 +59,12 @@ def save_settings(**kw) -> dict:
 
 
 def work_dir() -> Path:
-    """Where simulations are stored: Documents/FeedLab/openEMS (or FEEDLAB_HOME/openEMS)."""
+    """Where simulations are stored: Documents/FeedLab-LSC/openEMS (or FEEDLAB_HOME/openEMS)."""
     s = load_settings()
     if s.get("work_dir"):
         p = Path(s["work_dir"])
     else:
-        home = Path(os.environ.get("FEEDLAB_HOME", Path.home() / "Documents" / "FeedLab"))
+        home = Path(os.environ.get("FEEDLAB_HOME", Path.home() / "Documents" / "FeedLab-LSC"))
         p = home / "openEMS"
     p.mkdir(parents=True, exist_ok=True)
     return p

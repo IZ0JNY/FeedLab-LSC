@@ -334,7 +334,7 @@ def _cover(pdf, proj):
     i = proj["inputs"]
     r = proj.get("results") or {}
     fig = _fig()
-    fig.text(0.5, 0.80, "FeedLab", ha="center", fontsize=30, weight="bold", color="#12324f")
+    fig.text(0.5, 0.80, "FeedLab LSC", ha="center", fontsize=30, weight="bold", color="#12324f")
     fig.text(0.5, 0.75, _tr("Report di progetto"), ha="center", fontsize=18)
     fig.text(0.5, 0.68, short_title(i.get("feed_name", ""), i.get("f_ghz")), ha="center", fontsize=14)
     fig.text(0.5, 0.645, f"{i.get('f_ghz', 0):.3f} GHz · {_tr(i.get('material') or '')}", ha="center", fontsize=11)
@@ -419,11 +419,8 @@ def full_pdf(proj, S, geo, work: Path) -> bytes:
                                               proj["inputs"].get("material") or "", None)).read_bytes())
     except Exception:
         pass
-    try:
-        parts.append(plate_pdf(S, proj, work))
-    except Exception:
-        pass
-    parts += [assembly_pdf(proj, S), openems_pdf(proj), data_pdf(proj)]
+    # FeedLab LSC: no λ/4 plate and no WR mounting (coaxial input, its holes are in the feed drawing)
+    parts += [openems_pdf(proj), data_pdf(proj)]
     return _merge(parts)
 
 

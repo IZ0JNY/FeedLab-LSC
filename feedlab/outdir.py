@@ -7,7 +7,7 @@ FeedLab saves them in an ``output`` folder inside its installation folder:
 * Linux package in /opt, or running from the sources: ``<folder>/output``.
 
 When that folder cannot be written (installed for all users in Program Files, /opt, an AppImage in a
-read-only folder…) the files go to ``Documents/FeedLab/output``, like the openEMS simulations.
+read-only folder…) the files go to ``Documents/FeedLab-LSC/output``, like the openEMS simulations.
 ``FEEDLAB_OUTPUT`` forces a folder (tests).
 """
 from __future__ import annotations
@@ -34,7 +34,7 @@ def install_dir() -> Path:
 
 
 def documents_dir() -> Path:
-    """Documents/FeedLab (or FEEDLAB_HOME), the same base folder as the openEMS simulations."""
+    """Documents/FeedLab-LSC (or FEEDLAB_HOME), the same base folder as the openEMS simulations."""
     env = os.environ.get("FEEDLAB_HOME")
     if env:
         return Path(env)
@@ -55,7 +55,7 @@ def documents_dir() -> Path:
                 docs = Path(v)
         except Exception:
             docs = None
-    return (docs or Path.home() / "Documents") / "FeedLab"
+    return (docs or Path.home() / "Documents") / "FeedLab-LSC"
 
 
 def downloads_dir() -> Path:
@@ -138,7 +138,7 @@ def candidates() -> list[Path]:
     env = os.environ.get("FEEDLAB_OUTPUT")
     if env:
         return [Path(env)]
-    return [install_dir() / NAME, documents_dir() / NAME, Path.home() / "FeedLab" / NAME]
+    return [install_dir() / NAME, documents_dir() / NAME, Path.home() / "FeedLab-LSC" / NAME]
 
 
 def default_dir() -> tuple[Path, bool]:

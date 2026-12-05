@@ -37,10 +37,10 @@ def test_overrides_and_tunables():
         assert explore.PARAM_FROM_GEOM[k] in g.params
 
 
-def test_in_wizard_and_translated():
+def test_not_in_lsc_wizard_but_translated():
     d = wizard.dish_from_prime(1200, 0.8)
-    assert "iz0jny" in [c.kind for c in wizard.recommend(d, 10.368, quick_sim=False)]
-    assert i18n.tr(geometry.FEED_TYPES["iz0jny"], "en") == "Dual-Flare, IZ0JNY"
+    assert "iz0jny" not in [c.kind for c in wizard.recommend(d, 10.368, quick_sim=False)]      # FeedLab LSC
+    assert i18n.tr(geometry.RETIRED_FEED_TYPES["iz0jny"], "en") == "Dual-Flare, IZ0JNY"
 
 
 def test_openems_script(tmp_path):

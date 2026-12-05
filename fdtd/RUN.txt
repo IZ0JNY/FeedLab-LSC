@@ -1,1 +1,1 @@
-verify_plate_100.py
+verify_dish.py 1900 2 16 35

@@ -15,17 +15,14 @@ def test_no_feed_types_per_focal_length():
 
 
 @pytest.mark.parametrize("f", [10.368, 24.048])
-def test_legacy_fd04_project_opens_as_axial_corrugated(f):
+def test_legacy_fd04_project_is_a_feedlab_project(f):
+    """FeedLab LSC: a FeedLab 0.4.28 «Feed 0.4 f/D» project (10/24 GHz) is refused, the session stays as it was."""
     S = {}
     p = {"inputs": {"f_ghz": f, "feed_kind": "fd04", "overrides": {"d1": 5.0},
                     "dish": {"kind": "prime", "D_mm": 3000.0, "fD": 0.4}}}
-    project.apply(S, p)
-    assert S["feed_kind"] == "axial_corrugated"
-    over = S["overrides"]["axial_corrugated"]
-    assert over["d1"] == 5.0                                           # the user's edits win
-    assert over["pitch"] == pytest.approx(geometry.fd04_overrides(f)["pitch"])
-    g = geometry.build("axial_corrugated", f, fD=0.4, **over)
-    assert g.params["d1"] == pytest.approx(5.0)
+    with pytest.raises(project.OutOfBandError):
+        project.apply(S, p)
+    assert S == {}
 
 
 def test_project_files_for_fd04():
@@ -35,11 +32,10 @@ def test_project_files_for_fd04():
 
 
 @pytest.mark.parametrize("path", FILES, ids=lambda p: p.name)
-def test_project_files_open(path):
+def test_feedlab_project_files_are_refused(path):
+    """These are FeedLab (10/24 GHz) results: FeedLab LSC refuses them clearly instead of opening a wrong design."""
     p = project.load(path.read_text(encoding="utf-8"))
     S = {}
-    project.apply(S, p)
-    kind = S["feed_kind"]
-    assert kind in geometry.FEED_TYPES
-    g = geometry.build(kind, float(S["f_ghz"]), fD=0.4, **S["overrides"][kind])
-    assert g.length > 0
+    with pytest.raises(project.ProjectRefused):
+        project.apply(S, p)
+    assert S == {}

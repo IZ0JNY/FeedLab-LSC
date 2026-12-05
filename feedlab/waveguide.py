@@ -1,4 +1,4 @@
-"""Waveguide helpers: cutoff, guide wavelength, standard sizes for 10-134 GHz."""
+"""Waveguide helpers: cutoff, guide wavelength, standard sizes (FeedLab LSC: 1.2-9.5 GHz)."""
 from __future__ import annotations
 
 import math
@@ -66,10 +66,13 @@ RECT_WG = {w.name: w for w in [
 ]}
 
 # Amateur microwave bands commonly used (narrowband segments), GHz
+# FeedLab LSC: design frequencies of the EME segments on 23, 13, 9 and 6 cm (PIANO_LSC.md). 13 cm has two:
+# 2320 MHz (most of Europe) and 2304 MHz (USA and some European countries)
 HAM_BANDS_GHZ = {
-    "3cm": 10.368, "1.2cm": 24.048, "6mm": 47.088, "4mm": 76.032,
-    "2.5mm": 122.25, "2mm": 134.928, "1.2mm": 241.92,
+    "23 cm": 1.296, "13 cm": 2.320, "13 cm, USA": 2.304, "9 cm": 3.400, "6 cm": 5.760,
 }
+F_MIN_GHZ, F_MAX_GHZ = 1.2, 9.5           # free frequency entry (Ivan: 1.2-6 GHz, then up to 9.5 GHz on 4/12/2026,
+                                          # for non-standard frequencies such as 8400 MHz)
 
 
 def suggest_rect_wg(f_ghz: float) -> list[str]:

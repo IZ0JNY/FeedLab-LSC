@@ -1,4 +1,4 @@
-Package: feedlab
+Package: feedlab-lsc
 Version: @VERSION@
 Section: hamradio
 Priority: optional
@@ -7,13 +7,13 @@ Installed-Size: @SIZE@
 Maintainer: Ivan De Cesaris IZ0JNY <ivan@iz0jny.it>
 Depends: libc6 (>= 2.31), xdg-utils
 Recommends: gir1.2-webkit2-4.1, gir1.2-gtk-3.0, libgirepository-1.0-1, libcairo2, libcairo-gobject2
-Homepage: https://github.com/IZ0JNY/FeedLab
-Description: design and simulate microwave dish feeds (10-134 GHz, EME)
- FeedLab designs and simulates feeds/illuminators for microwave dishes from
- 10 to 134 GHz (W1GHZ, OE2IGL and classic theory): W2IMU, dual-mode,
- corrugated, VE4MA, Cassegrain sub-reflectors, mode-matching S11, aperture
+Homepage: https://github.com/IZ0JNY/FeedLab-LSC
+Description: design and simulate dish feeds for 23/13/9/6 cm EME (1.2-6 GHz)
+ FeedLab LSC designs and simulates feeds for prime-focus and offset dishes on
+ the L, S and C bands (23, 13, 9 and 6 cm): W2IMU dual-mode, VE4MA and
+ Chaparral, with a coaxial N/SMA probe input; mode-matching S11, aperture
  efficiency, G/T, mechanical PDF drawings and STEP/STL models, optional
- openEMS full-wave analysis.
+ openEMS full-wave analysis. It installs next to FeedLab (10-134 GHz).
  .
- Self-contained: ships its own Python and libraries in /opt/feedlab.
+ Self-contained: ships its own Python and libraries in /opt/feedlab-lsc.
  The app opens in its own window (GTK/WebKit) or in the default browser.
