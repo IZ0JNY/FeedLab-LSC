@@ -186,6 +186,6 @@ def test_seat_in_3d_step_and_pdf():
 def test_saddle_alone_3d():
     g = _build("saddle", fix="nut")
     fig = coax3d.saddle_figure(g)
-    assert len(fig.data) == 1 and len(fig.data[0].i) > 100
+    assert len(fig.data) == 2 and len(fig.data[0].i) > 100 and fig.data[1].opacity < 1   # saddle + piece of tube
     texts = [a.text for a in fig.layout.scene.annotations]
     assert "1.5 mm" in texts and "Ø 7.0" in texts and "4 × Ø 3.4" in texts and any(t.startswith("R ") for t in texts)
