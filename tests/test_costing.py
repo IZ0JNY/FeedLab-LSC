@@ -20,6 +20,7 @@ def test_parts_and_prices_follow_size_and_material(kind, tmp_path):
     assert C.estimate(big, 1, AL).total["asia"][1] < C.estimate(big, 1, AL).total["europe"][1]
     lo, mid, hi = C.estimate(big, 1, AL).total["europe"]
     assert lo < mid < hi and 80 < mid < 3000
+    assert C.estimate(big, 1, AL).diy['europe'] < mid               # cut parts only: cheaper
     # plating adds a row, a 3D print has one row only
     assert any(r[1] == "plating" for r in C.estimate(big, 1, AG).rows)
     pr = C.estimate(big, 1, PR)

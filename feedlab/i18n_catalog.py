@@ -7,6 +7,7 @@ contain numbers). Longer phrases win over shorter ones, so a sentence and its wo
 
 ENTRIES = [
     # FeedLab LSC: price estimate, quote package and online workshops (costing.py, cnc_services.py)
+    ('Solo pezzi tagliati (calandri e rivetti o stagni tu)', 'Cut parts only (you roll and rivet or solder)'),
     ('💶 Quanto costa farlo? STIMA del prezzo e preventivo', '💶 What does it cost to make? Price ESTIMATE and quote'),
     ("Stima calcolata da FeedLab sulle quote del feed: tubo tagliato e sfacciato al tornio, lamiera tagliata al laser (fondo, anelli, cono), lamiera calandrata dove il tubo commerciale non basta, giunzioni e fori del connettore. Per il prezzo vero carica il pacchetto qui sotto sul sito di un'officina: FeedLab non invia nessun file.", 'Estimate computed by FeedLab from the feed dimensions: tube cut and faced on the lathe, laser-cut sheet (backshort, rings, cone), rolled sheet where a commercial tube is not wide enough, joints and connector holes. For the real price upload the package below to a workshop website: FeedLab sends no file.'),
     ('Stima non disponibile: {e}', 'Estimate not available: {e}'),

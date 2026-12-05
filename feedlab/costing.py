@@ -225,7 +225,7 @@ def _labour_h(p: Part, mc: str, qty: int) -> float:
     return m * MATERIAL[mc][1] * qty ** -LEARNING / 60.0
 
 
-def unit_price(p: Part, level: str, qty: int, material: str) -> float:
+def unit_price(p: Part, level: str, qty: int, material: str, diy: bool = False, share: float = 1.0) -> float:
     """Central price (€) of one piece when `qty` feeds are ordered."""
     mc = material_class(material) or "aluminium"
     L = LEVELS[level]
@@ -240,8 +240,8 @@ def unit_price(p: Part, level: str, qty: int, material: str) -> float:
         kg = p.blank_mm2 * p.t / 1e3 * kg_cm3
         thick = 0.6 + 0.2 * p.t                     # thicker sheet cuts slower
         price += kg * L["sheet_kg"] * fm + p.cut_m * L["laser_m"] * thick * ft_ + p.pierces * L["pierce"]
-        price += L["laser_setup"] / qty
-    if p.process in ("rolled", "cone"):
+        price += L["laser_setup"] * share / qty        # one laser order for all the blanks
+    if p.process in ("rolled", "cone") and not diy:
         k = CONE_ROLL if p.process == "cone" else 1.0
         price += (L["roll_setup"] / qty + L["roll_pc"]) * k
         price += p.seam_m * L["weld_m"] * ft_
@@ -267,6 +267,7 @@ class Estimate:
     qty: int
     rows: list                   # [(label, process, {level: central € per feed})]
     total: dict                  # {level: (low, mid, high) per feed}
+    diy: dict = field(default_factory=dict)   # {level: € per feed} only cut parts: rolling and joints by the user
 
 
 def estimate(geo, qty: int, material: str) -> Estimate:
@@ -275,6 +276,7 @@ def estimate(geo, qty: int, material: str) -> Estimate:
     rows = []
     mc = material_class(material)
     parts, joints = parts_of(geo)
+    n_sheet = max(1, sum(p.process != "tube" for p in parts))
     if mc is None:
         vol = sum(p.volume_cm3 * p.qty for p in parts) * 1.25       # infill, walls thicker than the metal
         n_pieces = max(1, math.ceil(geo.z_aperture / PRINT_BED)) * \
@@ -283,7 +285,7 @@ def estimate(geo, qty: int, material: str) -> Estimate:
         rows.append(("Stampa 3D (FDM) in {n} pezzi", "print", r, n_pieces))
     else:
         for p in parts:
-            rows.append((p.name, p.process, {lv: unit_price(p, lv, qty, material) * p.qty for lv in LEVELS}, 1))
+            rows.append((p.name, p.process, {lv: unit_price(p, lv, qty, material, share=1 / n_sheet) * p.qty for lv in LEVELS}, 1))
         if joints:
             rows.append(("Giunzioni ({j}, {m:.1f} m in tutto)", "joint",
                          {lv: sum(joint_price(j, lv, qty, material) for j in joints) for lv in LEVELS},
@@ -291,11 +293,16 @@ def estimate(geo, qty: int, material: str) -> Estimate:
         if plated(material):
             rows.append(("Argentatura: avvio lavorazione", "plating",
                          {lv: L["plating_setup"] / qty for lv, L in LEVELS.items()}, 1))
+    diy = {}
+    if mc is not None:              # radio-amateur way: buy the cut tube and the laser blanks, roll and rivet/solder
+        for lv, L in LEVELS.items():
+            diy[lv] = max(sum(unit_price(p, lv, qty, material, diy=True, share=1 / n_sheet) * p.qty for p in parts),
+                          L["min_order"] / qty)
     total = {}
     for lv, L in LEVELS.items():
         mid = max(sum(r[2][lv] for r in rows), L["min_order"] / qty)
         total[lv] = (mid * SPREAD[0], mid, mid * SPREAD[1])
-    return Estimate(qty, rows, total)
+    return Estimate(qty, rows, total, diy)
 
 
 def round_eur(x: float) -> int:
