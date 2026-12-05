@@ -20,7 +20,7 @@ from .septum import SeptumFeed, connector_holes, probe_points, sheet_development
 
 # ------------------------------------------------------------------ DXF (R12, LINE/CIRCLE/TEXT: every CAD reads it)
 class Dxf:
-    LAYERS = {"CUT": 7, "HOLES": 1, "BEND": 5, "TEXT": 3, "DIM": 8}
+    LAYERS = {"CUT": 7, "HOLES": 1, "BEND": 5, "SEPTUM": 30, "TEXT": 3, "DIM": 8}
 
     def __init__(self):
         self.ent: list[str] = []
@@ -89,11 +89,13 @@ def development_dxf(feed: SeptumFeed) -> str:
     for b in dev["bends"]:
         d.line((b, 0), (b, L), layer="BEND")
     for u in dev.get("septum_u", []):
-        d.line((u, 0), (u, feed.septum_len), layer="BEND")
+        d.line((u, 0), (u, feed.septum_len), layer="SEPTUM")
+    for u in dev.get("septum_full_u", []):
+        d.line((u, 0), (u, feed.steps[0][0]), layer="SEPTUM")
     for h in dev["holes"]:
         d.circle((h["u"], h["z"]), 0.5 * h["dia"])
     d.text((2, -8), f"GUIDE {feed.shape} {feed.f_ghz * 1000:.1f} MHz sheet {feed.wall:g} mm - "
-                    f"{'bend lines' if dev['bends'] else 'septum line'} on layer BEND, holes on HOLES", h=3.0)
+                    f"{'bend lines on BEND, ' if dev['bends'] else ''}septum lines on SEPTUM, holes on HOLES", h=3.0)
     return d.text_lines()
 
 
@@ -234,10 +236,14 @@ def figure(feed: SeptumFeed, height: int = 520):
         TH, ZZ = np.meshgrid(th, np.array([z_rim - c.depth, z_rim]))
         traces.append(go.Surface(x=rc * np.cos(TH), y=rc * np.sin(TH), z=ZZ, opacity=0.2, showscale=False,
                                  colorscale=[[0, "#6b7d8f"], [1, "#6b7d8f"]], name="choke", hoverinfo="name"))
+    # lay the feed down: plot axes (z, x, y), the feed axis horizontal
+    for tr in traces:
+        x, y, z = tr.x, tr.y, tr.z
+        tr.update(x=z, y=x, z=y)
     fig = go.Figure(traces)
     fig.update_layout(height=height, margin=dict(l=0, r=0, t=10, b=0), showlegend=False,
-                      scene=dict(aspectmode="data", xaxis_title="x mm", yaxis_title="y mm", zaxis_title="z mm",
-                                 camera=dict(eye=dict(x=1.6, y=1.0, z=0.7))))
+                      scene=dict(aspectmode="data", xaxis_title="z (asse) mm", yaxis_title="x mm", zaxis_title="y mm",
+                                 camera=dict(eye=dict(x=0.9, y=-1.5, z=0.9), up=dict(x=0, y=0, z=1))))
     return fig
 
 
@@ -394,6 +400,11 @@ def drawing_pdf(feed: SeptumFeed, path: str | Path | None = None, title: str | N
             ax.plot([0, Lg], [b, b], "b--", lw=0.8)
         for u in dev.get("septum_u", []):
             ax.plot([0, feed.septum_len], [u, u], color="#c9772b", lw=1.2, ls="--")
+        for u in dev.get("septum_full_u", []):
+            ax.plot([0, feed.steps[0][0]], [u, u], color="#c9772b", lw=1.2, ls="--")
+        for k, name in enumerate(dev.get("panels") or []):
+            ax.text(0.98 * Lg, (k + 0.5) * (feed.size + feed.wall), name, fontsize=8, ha="right", va="center",
+                    color="#555")
         for h in dev["holes"]:
             ax.add_patch(Circle((h["z"], h["u"]), 0.5 * h["dia"], fc="w", ec="r"))
         for p in (1, 2):
@@ -407,7 +418,7 @@ def drawing_pdf(feed: SeptumFeed, path: str | Path | None = None, title: str | N
         ax.set_ylim(-0.08 * W, 1.15 * W)
         ax.axis("off")
         txt = ("Sviluppo della lamiera (fibra neutra a metà spessore): righe blu = pieghe a 90°, ultima fascia = "
-               "linguetta da saldare/rivettare." if feed.shape == "square" else
+               "linguetta da saldare/rivettare. Righe arancio = dove si salda il setto." if feed.shape == "square" else
                "Sviluppo del tubo = π·(Ø + spessore): da usare come dima avvolta sul tubo commerciale per "
                "tracciare i fori. Riga arancio = dove si salda il setto.")
         fig.text(0.05, 0.94, f"{title} — SVILUPPO / FLAT PATTERN", fontsize=15, weight="bold")

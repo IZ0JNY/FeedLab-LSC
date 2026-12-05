@@ -44,7 +44,7 @@ SEPTUM_TYPES_EN = {
 
 # f/D the feed is made for (sources above): shown next to the dish of the sidebar
 FD_RANGE = {"om6aa": (0.35, 0.40), "ok1dfc": (0.35, 0.40), "w1ghz": (0.33, 0.43)}
-FD_RANGE_CHOKE = {"om6aa": (0.45, 0.55)}
+FD_RANGE_CHOKE = {"om6aa": (0.38, 0.50)}       # openEMS: η ≥ 70 % from 0.35 to 0.50 (best 0.40)
 
 # --- OK1DFC, calculation sheet «23.pdf» at 1296 MHz (λ = 231.48 mm), read 5/12/2026:
 #   guide side 144.9 (0.626 λ); tooth heights F..J 18.5 / 41.2 / 69.7 / 113.7 / 144.9; distances A..E 78.2 / 138.2 /
@@ -70,6 +70,8 @@ OM6AA_PROBE = (0.185, 0.205)
 OM6AA_CHOKE = dict(width=0.61, depth=0.47, setback=0.15)     # λ, f/D 0.5 (OM6AA Fig. 15)
 
 W1GHZ_CHOKE = dict(diam=1.81, depth=0.523, setback=0.0)    # λ, 419 × 121 mm at 1296 MHz, rim flush
+
+DEFAULT_WALL = 2.5          # mm, guide wall on every band (Ivan, 5/12/2026)
 
 # standard sheet thicknesses (mm) for the septum and the walls
 SHEETS = [0.5, 0.8, 1.0, 1.2, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0]
@@ -203,7 +205,7 @@ def design(kind: str, f_ghz: float, connector: str | None = None, septum_t: floa
     if con not in CONNECTORS:
         raise ValueError(f"unknown connector {con}")
     t_s = float(septum_t) if septum_t else sheet_for(lam)
-    t_w = float(wall) if wall else sheet_for(lam, 0.0085)
+    t_w = float(wall) if wall else DEFAULT_WALL
     notes, warns = [], []
     if kind in ("ok1dfc", "w1ghz"):
         shape, size = "square", OK1DFC_SIDE * lam
@@ -299,7 +301,8 @@ def sheet_development(feed: SeptumFeed) -> dict:
     if feed.shape == "square":
         side = a + t                                 # neutral fibre at mid wall, sharp bends
         flap = max(8.0, 0.06 * a)
-        panels = ["top (port 1)", "side", "bottom (port 2)", "side (septum)"]
+        # around the guide counter-clockwise seen from the aperture: +y (port 1), −x (septum), −y (port 2), +x
+        panels = ["top (port 1)", "side x- (septum)", "bottom (port 2)", "side x+"]
         width = 4 * side + flap
         bends = [side * k for k in (1, 2, 3, 4)]
         holes = []
@@ -307,15 +310,15 @@ def sheet_development(feed: SeptumFeed) -> dict:
             u0 = 0.5 * side if h["port"] == 1 else 2.5 * side
             holes.append({**h, "u": u0 + h["u"]})
         return {"shape": "square", "width": width, "length": L, "bends": bends, "panels": panels, "flap": flap,
-                "holes": holes}
+                "holes": holes, "septum_u": [1.5 * side], "septum_full_u": [3.5 * side]}
     circ = math.pi * (a + t)
     holes = []
     for h in connector_holes(feed):
         u0 = 0.25 * circ if h["port"] == 1 else 0.75 * circ
         holes.append({**h, "u": u0 + h["u"]})
-    # septum line (where it is soldered on the wall, x = -R: a quarter of the way between the two ports)
+    # septum lines: where it is soldered (x = −R, all its length) and where its full-height part touches (x = +R)
     return {"shape": "round", "width": circ, "length": L, "bends": [], "panels": [], "flap": 0.0, "holes": holes,
-            "septum_u": [0.5 * circ]}
+            "septum_u": [0.5 * circ], "septum_full_u": [0.0, circ]}
 
 
 def summary(feed: SeptumFeed) -> list[tuple[str, str]]:

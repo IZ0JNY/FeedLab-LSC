@@ -143,3 +143,18 @@ def test_dish_payload_and_partner():
     a = SimpleNamespace(config={"dish": dp, "excite_port": 1, "septum": True}, geometry=g)
     b = SimpleNamespace(config={"dish": dp, "excite_port": 2, "septum": True}, geometry=g)
     assert dish_fullwave.same_model(a, b)
+
+
+@pytest.mark.parametrize("kind", list(septum.SEPTUM_TYPES))
+def test_cst_macro(kind):
+    import io
+    import zipfile
+    from feedlab import cst_septum
+    fd = septum.design(kind, 1.296)
+    dp = openems_septum.dish_payload(fd, 1900, 0.35, 0.0, 4, 20.0, "metal")
+    m = cst_septum.macro(fd, dp)
+    assert m.count("define discrete port:") == 2 and "Sub Main" in m and "dish:paraboloid" in m
+    assert m.count("define brick: feed:septum_") == len(fd.steps)
+    assert ("feed:cup" in m) == (fd.choke is not None)
+    z = zipfile.ZipFile(io.BytesIO(cst_septum.cst_zip(fd, dp)))
+    assert any(n.endswith(".bas") for n in z.namelist())

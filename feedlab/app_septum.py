@@ -16,7 +16,7 @@ import numpy as np
 import plotly.graph_objects as go
 import streamlit as _st
 
-from feedlab import i18n, openems_local, openems_septum, septum, septum_cad, septum_results
+from feedlab import cst_septum, i18n, openems_local, openems_septum, septum, septum_cad, septum_results
 from feedlab.probe import CONNECTORS, default_connector
 
 st = i18n.wrap(_st)
@@ -82,7 +82,7 @@ def _inputs(S):
     sheets = septum.SHEETS
     t_s = c[0].selectbox("Lamiera del setto (mm)", sheets, index=sheets.index(septum.sheet_for(lam)),
                          key=f"sep_ts_{f:g}")
-    t_w = c[1].selectbox("Parete della guida (mm)", sheets, index=sheets.index(septum.sheet_for(lam, 0.0085)),
+    t_w = c[1].selectbox("Parete della guida (mm)", sheets, index=sheets.index(septum.DEFAULT_WALL),
                          key=f"sep_tw_{f:g}")
     choke = None
     if kind == "om6aa":
@@ -226,6 +226,12 @@ def _openems_section(S, feed):
                          mime="application/zip", key="sep_oems_zip",
                          help="script per porta 1 e porta 2, run_both.py e istruzioni: si lanciano su qualsiasi PC "
                               "con openEMS")
+    c[2].download_button("📦 Macro CST (feed" + (" + parabola)" if dish_pay else ")"),
+                         cst_septum.cst_zip(feed, dish_pay or None, int(cells)),
+                         file_name=f"cst_septum_{feed.kind}_{feed.f_ghz * 1000:.0f}MHz{'_parabola' if dish_pay else ''}.zip",
+                         mime="application/zip", key="sep_cst",
+                         help="macro VBA per CST Studio Suite (versioni vecchie e nuove): stesso modello, due porte "
+                              "discrete da 50 Ω")
     inst = openems_local.find_install()
     py = openems_local.find_working_python(inst) if inst.found else None
     if c[1].button("▶️ Avvia qui in background (2 porte)", disabled=not py, key="sep_run"):
