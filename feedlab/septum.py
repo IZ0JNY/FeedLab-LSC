@@ -68,11 +68,11 @@ OK1DFC_PROBE = (0.1807, 0.1836)
 # --- OM6AA round guide: Ø 0.8 λ (184 mm at 1296 MHz, 100 mm at 2363 MHz), 5 steps. Steps and probe: FeedLab's
 # optimisation with openEMS (fdtd/optimize_septum.py, see RISULTATI_septum.md); heights as a fraction of Ø.
 OM6AA_DIAM = 0.80
-# fdtd/results/septum_om6aa_best.json (123 openEMS runs at 30 cells/λ, ±2.5 %): S11 −11.8 dB, isolation 17.4 dB,
+# steps: fdtd/results/septum_om6aa_best.json (123 openEMS runs at 30 cells/λ, ±2.5 %): S11 −11.8 dB, isolation 17.4 dB,
 # AR 1.45 dB worst in band (start: −9.8 / 15.9 / 1.7); at 1296 MHz S11 −21.4 dB, isolation 20.2 dB, AR 1.3 dB
 OM6AA_STEPS = [(0.5562, 1.0), (0.0852, 0.7841), (0.2429, 0.4866), (0.2328, 0.2680), (0.3037, 0.1317)]
 OM6AA_FRONT = 0.90
-OM6AA_PROBE = (0.1946, 0.2056)
+OM6AA_PROBE = (0.2361, 0.2097)     # probe alone, 32 more runs (septum_om6aa_probe_best.json): S11 −18.4 dB worst in band
 OM6AA_CHOKE = dict(width=0.61, depth=0.47, setback=0.15)     # λ, f/D 0.5 (OM6AA Fig. 15)
 
 W1GHZ_CHOKE = dict(diam=1.81, depth=0.523, setback=0.0)    # λ, 419 × 121 mm at 1296 MHz, rim flush
