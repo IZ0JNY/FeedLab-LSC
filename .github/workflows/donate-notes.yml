@@ -18,7 +18,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PAYPAL_ACCOUNT: ${{ vars.PAYPAL_ACCOUNT }}
         run: |
-          [ -n "$PAYPAL_ACCOUNT" ] || { echo "::error::set the repository variable PAYPAL_ACCOUNT first"; exit 1; }
           tag=$(gh release view --json tagName --jq .tagName)
           gh release view "$tag" --json body --jq .body > old.md
           python3 tools/release_notes_donate.py old.md > new.md

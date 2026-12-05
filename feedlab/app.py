@@ -26,6 +26,7 @@ from feedlab import sim_export as _sim_export
 from feedlab import i18n
 from feedlab import diagnostics as _diag
 from feedlab import section_marks
+from feedlab import mesh3d as _mesh3d
 from feedlab import flanges as flanges_mod
 
 _diag.setup()                     # log file of the errors (also when app.py runs without feedlab_main.py)
@@ -291,6 +292,7 @@ def angle_at_db(theta_deg, level_db, at=-10.0) -> float | None:
 _INFO_DELTA = {"delta_color": "off", **({"delta_arrow": "off"} if "delta_arrow" in inspect.signature(_st.metric).parameters
                                          else {})}
 FILL_3D = 0.90         # every 3D view shows the whole part at 90 % of the largest size that fits the window (Ivan)
+LOBE_FILL_3D = 0.95    # 3D lobe: the circle it can turn in fills 95 % of the plot (whole lobe at any angle, Ivan)
 _ORTHO = 0.463         # orthographic camera: an axis with aspectratio 1 spans this fraction of the plot height (measured)
 
 
@@ -313,14 +315,17 @@ def _bbox3d(fig):
     return pts.min(axis=0), pts.max(axis=0), pts
 
 
-def _far(fig, fill: float = FILL_3D, width_px: int = 900, h_min: int = 360, h_max: int = 820):
+def _far(fig, fill: float = FILL_3D, width_px: int = 900, h_min: int = 360, h_max: int = 820, any_turn: bool = False):
     """Fit a 3D view: the whole part fills `fill` of the plot, centred, and the plot height follows the part's
     shape (a squat feed gets a lower plot instead of a big empty page).
 
     Orthographic camera (Ivan, 2026-12-02): with plotly's perspective camera the part had to be seen from close
     up to fill the frame, and a round plate looked bent. In orthographic projection the size on screen does not
     depend on the camera distance or on the plot width: aspectratio 1 is _ORTHO of the plot height, and the part is scaled through
-    aspectratio. `width_px` is the narrowest plot width the part must also fit in."""
+    aspectratio. `width_px` is the narrowest plot width the part must also fit in.
+
+    any_turn (3D lobe, Ivan 2026-12-05): the frame holds the sphere around the middle of the data, so the whole
+    lobe stays visible however it is turned with the mouse, for any feed, band and dynamic range."""
     bb = _bbox3d(fig)
     eye = fig.layout.scene.camera.eye
     e = np.array([eye.x, eye.y, eye.z], float) if eye.x is not None else np.array([1.25, 1.25, 1.25])
@@ -335,6 +340,9 @@ def _far(fig, fill: float = FILL_3D, width_px: int = 900, h_min: int = 360, h_ma
     r_ = np.cross(f_, up); r_ /= np.linalg.norm(r_); u_ = np.cross(r_, f_)
     px, py = pts @ r_, pts @ u_
     ex, ey = float(np.ptp(px)), float(np.ptp(py))   # projected size (longest side of the part = 1)
+    if any_turn:                                    # turning about the middle never leaves this circle
+        ex = ey = 2.0 * float(np.max(np.linalg.norm(pts, axis=1)))
+        px = py = np.zeros(1)
     top = (fig.layout.margin.t if fig.layout.margin.t is not None else 40) if fig.layout.title.text else 0
     leg = 40 if any(getattr(t, "showlegend", None) for t in fig.data) and fig.layout.legend.orientation == "h" else 0
     h = int(min(max(0.75 * width_px * ey / max(ex, 1e-9) + top + leg, h_min), h_max))
@@ -417,7 +425,7 @@ def lobe3d_fig(p: patterns.Pattern, floor: float = -35):
     fig.update_layout(height=560, scene=dict(aspectmode="data", xaxis_title="x (piano E)", yaxis_title="y (piano H)",
                                              zaxis_title="z (verso il riflettore)"),
                       title="Lobo di irradiazione 3D del feed (normalizzato)")
-    return _far(fig)
+    return _far(fig, fill=LOBE_FILL_3D, any_turn=True)
 
 
 def model3d_fig(geo, cut: bool):
@@ -906,7 +914,7 @@ with st.sidebar:
         st.metric("λ", f"{wavelength_mm(S.f_ghz) / 10:.0f} cm")
     if S.dish:
         d = S.dish
-        st.markdown(f"**Parabola:** {'offset' if d.kind == 'offset' else i18n.tr('primo fuoco')} · D {d.D_mm:.0f} mm · "
+        st.markdown(f"**Parabola:** {'offset' if d.kind == 'offset' else i18n.tr('primo fuoco')} · D {d.D_mm / 10:.0f} cm · "
                     f"f/D{' eq.' if d.kind == 'offset' else ''} {d.fD:.3f} · apertura {d.opening_deg:.1f}°")
     if S.feed_kind:
         st.markdown(f"**Feed:** {geometry.FEED_TYPES[S.feed_kind]}")
@@ -1122,17 +1130,25 @@ def _seed_dish_widgets(d: dict, f: float):
     if d.get("kind") == "offset":
         S["dish_kind"] = "Offset"
         S["dish_off_mode"] = "Diametro + f/D (come nei datasheet)"
-        S[f"dish_D_off_{bt}"] = D
+        S[f"dish_D_offcm_{bt}"] = round(D / 10.0, 1)
         fmm = d.get("f_mm") or fD * D
         S[f"dish_fD_off_{bt}"] = round(float(fmm) / D, 3)
     else:
         S["dish_kind"], S["dish_known"] = "Primo fuoco", "f/D"
-        S[f"dish_D_{bt}"], S[f"dish_fD_{bt}"] = D, round(fD, 3)
+        S[f"dish_Dcm_{bt}"], S[f"dish_fD_{bt}"] = round(D / 10.0, 1), round(fD, 3)
     S["dish_surface"] = d.get("surface") or "solid"
     for name in ("mesh", "wire", "rms"):
         v = d.get(f"{name}_mm")
         if v is not None:
             S[f"dish_{name}_{bt}"] = float(v)
+    mk, md = d.get("mesh_kind") or "square", d.get("mesh_dims") or {}
+    S["dish_mesh_kind"] = mk
+    keys = {"square": {"A": "mesh", "d": "wire"}, "hex": {"A": "mk_hex_A", "d": "mk_hex_d"},
+            "expanded": {"A": "mk_exp_A", "B": "mk_exp_B", "d": "mk_exp_d"},
+            "perforated": {"A": "mk_perf_A", "B": "mk_perf_B", "t": "mk_perf_t"}}.get(mk, {})
+    for letter, name in keys.items():
+        if md.get(letter) is not None:
+            S[f"dish_{name}_{bt}"] = float(md[letter])
     if d.get("block_mm") is not None:
         S[f"dish_blk_{bt}"] = float(d["block_mm"])
 
@@ -1167,18 +1183,18 @@ def _dish_from_points(D, _dd, _bt):
     st.caption("Appoggia un'asta dritta sul bordo, attraverso il centro, e misura la profondità della superficie a "
                "varie distanze dal centro (anche su due o tre diametri diversi). FeedLab trova la parabola che passa "
                "meglio per i punti: focale, f/D e quanto la superficie si scosta.")
-    key = f"dish_pts_{_bt}"
+    key = f"dish_ptscm_{_bt}"                   # radius and depth in cm (Ivan, 2026-12-05), the fit works in mm
     if key not in S:                             # an example from the typical dish of the band, to overwrite
         f0 = _dd["fD"] * D
         import pandas as _pd
-        S[key] = _pd.DataFrame([{"r": round(D / 2 * k, 0), "h": round((D / 2) ** 2 / (4 * f0) * (1 - k * k), 1)}
+        S[key] = _pd.DataFrame([{"r": round(D / 20 * k, 1), "h": round((D / 2) ** 2 / (4 * f0) * (1 - k * k) / 10, 2)}
                                 for k in (0.0, 0.25, 0.5, 0.75, 0.95)])
     rows = st.data_editor(S[key], num_rows="dynamic", key=f"{key}_ed", width="stretch",
-                          column_config={"r": st.column_config.NumberColumn(i18n.tr("Dal centro (mm)"), width="small",
-                                                                            min_value=0.0, format="%.0f"),
-                                         "h": st.column_config.NumberColumn(i18n.tr("Profondità (mm)"), width="small",
-                                                                            min_value=0.0, format="%.1f")})
-    pts = [(r_["r"], r_["h"]) for r_ in rows.to_dict("records")
+                          column_config={"r": st.column_config.NumberColumn(i18n.tr("Dal centro (cm)"), width="small",
+                                                                            min_value=0.0, format="%.1f"),
+                                         "h": st.column_config.NumberColumn(i18n.tr("Profondità (cm)"), width="small",
+                                                                            min_value=0.0, format="%.2f")})
+    pts = [(10.0 * r_["r"], 10.0 * r_["h"]) for r_ in rows.to_dict("records")
            if all(isinstance(r_.get(k_), (int, float)) and math.isfinite(r_[k_]) for k_ in ("r", "h"))]
     try:
         fit = wizard.fit_parabola(pts)
@@ -1186,15 +1202,83 @@ def _dish_from_points(D, _dd, _bt):
         st.warning(i18n.tr(str(e)))
         return None
     d = wizard.dish_from_prime(D, fit["f_mm"] / D)
-    d.note = _T("parabola misurata a punti: {n} punti, f = {f:.0f} mm", n=fit["n"], f=fit["f_mm"])
+    d.note = _T("parabola misurata a punti: {n} punti, f = {f:.1f} cm", n=fit["n"], f=fit["f_mm"] / 10)
     lam = wavelength_mm(S.f_ghz) if S.f_ghz else None
-    st.success(_T("Focale {f:.0f} mm · f/D {fd:.3f} · profondità al centro {c:.1f} mm · scarto dei punti dalla "
-                  "parabola {r:.1f} mm RMS", f=fit["f_mm"], fd=fit["f_mm"] / D, c=fit["depth_centre_mm"], r=fit["rms_mm"])
+    st.success(_T("Focale {f:.1f} cm · f/D {fd:.3f} · profondità al centro {c:.2f} cm · scarto dei punti dalla "
+                  "parabola {r:.1f} mm RMS", f=fit["f_mm"] / 10, fd=fit["f_mm"] / D, c=fit["depth_centre_mm"] / 10, r=fit["rms_mm"])
                + (f" (λ/{lam / fit['rms_mm']:.0f})" if lam and fit["rms_mm"] > 0.05 else ""))
     if fit["n"] >= 5 and fit["rms_mm"] >= 0.05:
         st.caption(_T("Lo scarto dei punti (misura compresa) è una stima per eccesso della precisione della superficie: "
                       "se non conosci l'RMS puoi usarlo qui sotto ({r:.1f} mm).", r=fit["rms_mm"]))
     return d
+
+
+_MESH_KIND_NAMES = {"square": "Rete quadrata saldata", "hex": "Rete esagonale (a torsione)",
+                    "expanded": "Rete stirata (romboidale)", "perforated": "Lamiera forata (fori tondi)"}
+
+
+def _mesh_inputs(_dn, _dd):
+    """Kind of mesh, its dimensions A, B, d (the letters of the 3D sketch) and the square grid Otoshi's formula
+    gets (Ivan, 5/12/2026: a small 3D of a few meshes, «così capiscono quali dimensioni devono cambiare»)."""
+    kind = st.selectbox("Tipo di rete", list(_MESH_KIND_NAMES), key="dish_mesh_kind",
+                        format_func=lambda k: i18n.tr(_MESH_KIND_NAMES[k]))
+    m, w = _dd["mesh_mm"], _dd["wire_mm"]
+    B = None
+    c1, c2, c3 = (st.columns(3) if kind == "expanded" else [*st.columns(2), None])
+    if kind == "square":        # the keys of the square mesh are the ones of the fields before 0.2.x (projects)
+        with c1:
+            A = _dn("A · passo della maglia (mm)", 0.5, 50.0, m, 0.05, name="mesh",
+                    help="da centro filo a centro filo: è la misura nominale della rete (1/2\" = 12,7 mm, "
+                         "1/4\" = 6,35 mm). Il foro libero è A − d")
+        with c2:
+            d = _dn("d · Ø filo (mm)", 0.1, 5.0, w, 0.05, name="wire")
+    elif kind == "hex":
+        with c1:
+            A = _dn("A · larghezza dell'esagono tra i lati (mm)", 1.0, 60.0, m, 0.1, name="mk_hex_A")
+        with c2:
+            d = _dn("d · Ø filo (mm)", 0.1, 5.0, w, 0.05, name="mk_hex_d")
+    elif kind == "expanded":
+        with c1:
+            A = _dn("A · diagonale lunga del rombo (mm)", 1.0, 100.0, round(2 * m, 1), 0.1, name="mk_exp_A")
+        with c2:
+            B = _dn("B · diagonale corta del rombo (mm)", 0.5, 60.0, m, 0.1, name="mk_exp_B")
+        with c3:
+            d = _dn("d · larghezza della lamella (mm)", 0.2, 10.0, round(1.5 * w, 2), 0.05, name="mk_exp_d")
+    else:
+        with c1:
+            A = _dn("A · passo dei fori, da centro a centro (mm)", 1.0, 50.0, round(0.6 * m, 1), 0.1, name="mk_perf_A")
+        with c2:
+            B = _dn("B · Ø foro (mm)", 0.5, 45.0, round(0.42 * m, 1), 0.1, name="mk_perf_B")
+        d = None
+        if B >= A:
+            st.warning(i18n.tr("Il foro B deve essere più piccolo del passo A."))
+            B = 0.9 * A
+    t = None
+    if kind == "perforated":
+        t = _dn("t · spessore della lamiera (mm)", 0.1, 10.0, 1.0, 0.1, name="mk_perf_t",
+                help="lo spessore conta: ogni foro è una piccola guida d'onda sotto il taglio, che attenua 32 dB "
+                     "per ogni diametro di lunghezza (Otoshi 1972)")
+    g, wd = reflector.mesh_equivalent(kind, A, B, d, t)
+    with st.container(border=True):
+        st.plotly_chart(_mesh3d.figure(kind, A, B, d, height=280, t=t), width="stretch",
+                        config={"displaylogo": False}, key=f"mesh3d_{kind}")
+        if kind == "square":
+            st.caption(_T("Le lettere sono quelle dei campi. Foro libero A − d = {o:.2f} mm. Perdita e fuga con la "
+                          "formula di Otoshi (rete quadrata).", o=A - d))
+        elif kind == "perforated":
+            T23 = reflector.perforated_transmission_db(A, B, t, wavelength_mm(S.f_ghz or 1.296))
+            st.caption(_T("Le lettere sono quelle dei campi. Perdita e fuga con la formula di Otoshi per la lamiera "
+                          "forata (IEEE MTT 1972): qui {T:.1f} dB di attenuazione attraverso la lamiera.", T=T23))
+            if T23 < 20:
+                st.warning(i18n.tr("Sotto 20 dB di attenuazione la formula della lamiera forata non è più affidabile "
+                                   "(Otoshi l'ha verificata oltre 20 dB): fori troppo grandi per questa banda."))
+        else:
+            st.caption(_T("Le lettere sono quelle dei campi. Per questa rete non c'è una formula pubblicata: si usa la "
+                          "formula di Otoshi su una rete quadrata equivalente, passo {g:.2f} mm e filo {w:.2f} mm, "
+                          "scelta per eccesso (la fuga vera è uguale o minore).", g=g, w=wd))
+    dims = {"A": float(A), **({"B": float(B)} if B is not None else {}), **({"d": float(d)} if d is not None else {}),
+            **({"t": float(t)} if t is not None else {})}
+    return kind, dims, g, wd
 
 
 # ---------------------------------------------------------------- 1 wizard
@@ -1206,13 +1290,20 @@ with tabs[0]:
         _dd = wizard.dish_defaults(S.f_ghz)
         _bt = f"{S.f_ghz:g}" if S.f_ghz else "0"   # dish fields are per band: a band change starts from that band's typical dish
 
-        def _dn(label, lo, hi, default, step=None, name="", **kw):
+        def _dn(label, lo, hi, default, step=None, name="", cm=False, **kw):
             """Dish number field with a per-band key; its default goes through the session state, so an opened
-            project can put its own dish in the field (see _apply_project)."""
-            key = f"dish_{name}_{_bt}"
+            project can put its own dish in the field (see _apply_project). cm=True: the field shows centimetres
+            (lo, hi, default in mm), the value returned is in mm (Ivan, 2026-12-05: dishes here are big)."""
+            if not cm:
+                key = f"dish_{name}_{_bt}"
+                if key not in S:
+                    S[key] = float(default)
+                return st.number_input(label, float(lo), float(hi), step=step, key=key, **kw)
+            key = f"dish_{name}cm_{_bt}"
             if key not in S:
-                S[key] = float(default)
-            return st.number_input(label, float(lo), float(hi), step=step, key=key, **kw)
+                S[key] = round(float(default) / 10.0, 1)
+            return 10.0 * st.number_input(label, float(lo) / 10.0, float(hi) / 10.0, step=step or 1.0, format="%.1f",
+                                          key=key, **kw)
 
         dish = None
         dk = st.radio("Tipo di parabola", ["Primo fuoco", "Offset"], horizontal=True, key="dish_kind",
@@ -1223,50 +1314,45 @@ with tabs[0]:
                                                  "Diametro + focale", "Diametro + angolo di illuminazione"],
                             key="dish_off_mode")
             if mode.startswith("Diametro + f/D"):
-                D = _dn("Diametro / larghezza (mm)", 100.0, 12000.0, _dd["D_offset"], name="D_off")
+                D = _dn("Diametro / larghezza (cm)", 100.0, 12000.0, _dd["D_offset"], name="D_off", cm=True)
                 fdo = _dn("f/D offset (f / larghezza)", 0.3, 2.0, wizard.OFFSET_FD_DEFAULT, 0.01, name="fD_off",
                           help="convenzione dei costruttori di parabole offset (f diviso la larghezza)")
                 dish = wizard.dish_from_offset_fD(D, fdo * D, 0.0)
             elif mode.endswith("illuminazione"):
-                D = _dn("Diametro proiettato (mm)", 100.0, 12000.0, _dd["D_offset"], name="D_off")
+                D = _dn("Diametro proiettato (cm)", 100.0, 12000.0, _dd["D_offset"], name="D_off", cm=True)
                 ang = _dn("Angolo di illuminazione richiesto (° totali)", 20.0, 170.0, 70.0, 0.5, name="ang")
                 dish = wizard.Dish("offset", D, reflector.fD_from_half_angle(ang / 2), None,
                                    note="parabola custom definita dall'angolo di illuminazione")
             elif mode.startswith("Misure"):
-                la = _dn("Asse lungo (mm)", 100.0, 13000.0, round(_dd["D_offset"] * 1.07), name="la")
-                sa = _dn("Asse corto (mm)", 100.0, 12000.0, _dd["D_offset"], name="sa")
-                dp = _dn("Profondità massima (mm)", 1.0, 3000.0, round(_dd["D_offset"] * 0.083, 1), name="dp_off")
+                la = _dn("Asse lungo (cm)", 100.0, 13000.0, round(_dd["D_offset"] * 1.07), name="la", cm=True)
+                sa = _dn("Asse corto (cm)", 100.0, 12000.0, _dd["D_offset"], name="sa", cm=True)
+                dp = _dn("Profondità massima (cm)", 1.0, 3000.0, round(_dd["D_offset"] * 0.083, 1), 0.1, name="dp_off", cm=True)
                 dish = wizard.dish_from_offset_tv(la, sa, dp)
             else:
-                D = _dn("Diametro proiettato (mm)", 100.0, 12000.0, _dd["D_offset"], name="D_off")
-                f = _dn("Focale del paraboloide madre (mm)", 50.0, 24000.0, round(0.65 * _dd["D_offset"]), name="f_off")
-                h = _dn("Distanza asse → bordo inferiore (mm)", 0.0, 6000.0, 0.0, name="h_off")
+                D = _dn("Diametro proiettato (cm)", 100.0, 12000.0, _dd["D_offset"], name="D_off", cm=True)
+                f = _dn("Focale del paraboloide madre (cm)", 50.0, 24000.0, round(0.65 * _dd["D_offset"]), name="f_off", cm=True)
+                h = _dn("Distanza asse → bordo inferiore (cm)", 0.0, 6000.0, 0.0, name="h_off", cm=True)
                 dish = wizard.dish_from_offset_fD(D, f, h)
         else:
-            D = _dn("Diametro (mm)", 100.0, 20000.0, _dd["D_prime"], name="D")
+            D = _dn("Diametro (cm)", 100.0, 20000.0, _dd["D_prime"], name="D", cm=True)
             mode = st.radio("Conosco", ["f/D", "Focale", "Profondità al centro", "Punti misurati"], horizontal=True,
                             key="dish_known")
             if mode == "f/D":
                 fD = _dn("f/D", 0.2, 2.0, _dd["fD"], 0.01, name="fD")
                 dish = wizard.dish_from_prime(D, fD)
             elif mode == "Focale":
-                fl = _dn("Focale (mm)", 20.0, 40000.0, round(_dd["fD"] * D), name="fl")
+                fl = _dn("Focale (cm)", 20.0, 40000.0, round(_dd["fD"] * D), name="fl", cm=True)
                 dish = wizard.dish_from_prime(D, fl / D)
             elif mode == "Punti misurati":
                 dish = _dish_from_points(D, _dd, _bt)
             else:
-                dp = _dn("Profondità (mm)", 1.0, 5000.0, round(D / (16 * _dd["fD"]), 1), name="dp")
+                dp = _dn("Profondità (cm)", 1.0, 5000.0, round(D / (16 * _dd["fD"]), 1), 0.1, name="dp", cm=True)
                 dish = wizard.dish_from_prime(D, depth=dp)
         _surf = st.radio("Superficie", ["solid", "mesh"], horizontal=True, key="dish_surface",
                          format_func=lambda k: {"solid": i18n.tr("Piena"), "mesh": i18n.tr("A rete")}[k])
-        _m1, _m2 = st.columns(2)
-        with _m1:
-            _mesh = _dn("Maglia della rete (mm)", 0.5, 50.0, _dd["mesh_mm"], 0.05, name="mesh",
-                        disabled=_surf != "mesh",
-                        help="lato del foro quadrato della rete (1/2\" = 12,7 mm, 1/4\" = 6,35 mm). Perdita "
-                             "e fuga attraverso la rete crescono con la maglia rispetto a λ")
-        with _m2:
-            _wire = _dn("Ø filo della rete (mm)", 0.1, 5.0, _dd["wire_mm"], 0.05, name="wire", disabled=_surf != "mesh")
+        _mkind, _mdims, _mesh, _wire = "square", None, None, None
+        if _surf == "mesh":
+            _mkind, _mdims, _mesh, _wire = _mesh_inputs(_dn, _dd)
         _rms = _dn("Precisione superficie RMS (mm)", 0.0, 20.0, _dd["rms_mm"], 0.1, name="rms",
                    help="scarto quadratico medio della superficie dal paraboloide ideale (perdita di Ruze)")
         _blk = st.number_input("Ø ostacolo centrale (mm)", min_value=0.0, max_value=5000.0, value=None, step=1.0,
@@ -1277,6 +1363,7 @@ with tabs[0]:
             dish.surface, dish.rms_mm, dish.block_mm = _surf, float(_rms), _blk
             if _surf == "mesh":
                 dish.mesh_mm, dish.wire_mm = float(_mesh), float(_wire)
+                dish.mesh_kind, dish.mesh_dims = _mkind, _mdims
     with c2:
         pol = st.radio("Polarizzazione", ["Lineare", "Circolare"], horizontal=True)
         prio = st.radio("Obiettivo", ["Massimo guadagno (TX/terrestre)", "Massimo G/T (RX, EME, sole)",
@@ -1440,8 +1527,8 @@ with tabs[1], contextlib.suppress(_Skip):
         if "base_t_in" not in S:
             S["base_t_in"] = S.get("base_t")
         st.number_input("Spessore parete (mm)", 0.2, 10.0, step=0.05, key="wall_in",
-                        help="lamiera calandrata o tubo commerciale: di solito 2 mm su 23 cm, 1,5 mm su 13 e 9 cm, "
-                             "1 mm su 6 cm (lamiere standard 0,5 · 0,8 · 1 · 1,2 · 1,5 · 2 · 2,5 · 3 mm)")
+                        help="lamiera calandrata o tubo commerciale: si parte da 2,5 mm su tutte le bande "
+                             "(lamiere standard 0,5 · 0,8 · 1 · 1,2 · 1,5 · 2 · 2,5 · 3 mm)")
         if not isinstance(geo, geometry.RectHornGeometry):
             st.number_input("Spessore piastra di fondo (mm)", min_value=1.0, max_value=30.0, step=0.5,
                             key="base_t_in", placeholder=i18n.tr("automatico") + f" ({geo.params.get('flange_thickness', 0):.2f})",
@@ -1698,7 +1785,8 @@ with tabs[5], contextlib.suppress(_Skip):
 # ---------------------------------------------------------------- 6 export
 @_fragment
 def _sim_export_section(geo, fname):
-    """Scripts for other full-wave programs: openEMS (Python) and CST Studio Suite (VBA macro)."""
+    """Scripts for other full-wave programs: openEMS (Python) and CST Studio Suite (VBA macro), with the dish in front.
+    In the «⑥ Simulazione feed + parabola» sub-tab of Full-wave openEMS (Ivan, 2026-12-05; it was under Drawing)."""
     st.subheader("🧪 Script per simulatori full-wave (openEMS, CST)")
     if not _sim_export.supported(geo):
         st.info("Gli script per i simulatori coprono i feed a simmetria di rotazione (non le trombe rettangolari e diagonali).")
@@ -1711,8 +1799,8 @@ def _sim_export_section(geo, fname):
     cells = c[1].select_slider("Celle per λ", openems_sim.CELL_PRESETS, openems_sim.suggested_cells(S.f_ghz),
                                key=f"simx_cells_{S.f_ghz:g}", help=app_openems._cells_help(S.f_ghz))
     nff = c[2].select_slider("Frequenze del lobo", [1, 3, 5, 7], 3, key="simx_nff")
-    pl_cfg = app_openems._plate_option(S, S.f_ghz, key="simx_plate")      # openEMS only (the CST macro: feed alone)
-    dish_pay = app_openems.dish_option(S, geo, S.dish, key="simx_dish")[0] if getattr(geo, "coax", None) is not None else {}
+    pl_cfg = {}       # FeedLab LSC: coaxial output only, no λ/4 plate nor WR guide (Ivan, 2026-12-05)
+    dish_pay = app_openems.dish_option(S, geo, S.dish, key="simx_dish", default=True)[0] if getattr(geo, "coax", None) is not None else {}
     _est = openems_sim.mesh_estimate(geo, openems_sim.DeepConfig(f_lo=S.f_ghz * (1 - bw / 100), f_hi=S.f_ghz * (1 + bw / 100),
                                                               cells_per_lambda=int(cells), plate=dict(pl_cfg),
                                                               dish=dict(dish_pay)))
@@ -1779,7 +1867,6 @@ with tabs[7], contextlib.suppress(_Skip):
     rep = {"feed": geo.kind, "f_ghz": S.f_ghz, "params_mm": geo.params,
            "dish": None if S.dish is None else S.dish.__dict__}
     c4.download_button("🧾 Parametri JSON", json.dumps(rep, indent=2, default=float), file_name=fname + ".json", mime="application/json")
-    _sim_export_section(geo, fname)
     if S.get("pdf"):
         import base64
         b64 = base64.b64encode(S["pdf"]).decode()
@@ -1791,7 +1878,9 @@ with tabs[8], contextlib.suppress(_Skip):
     _need()
     _g9 = current_geometry()
     _plate_rf_sync(_g9)
-    app_openems.render(S, _g9, polar_fig)
+    _base9 = f"{_g9.kind}_{S.f_ghz:g}GHz".replace(".", "p")      # same file name as the Drawing tab
+    _fname9 = _filenames.clean(S.get(f"fname_feed_{_base9}") or _base9, _base9)
+    app_openems.render(S, _g9, polar_fig, feed_dish=lambda: _sim_export_section(_g9, _fname9))
 
 
 # ---------------------------------------------------------------- 3 laboratory
@@ -2268,6 +2357,99 @@ def _production_check(plv, gfeed, system):
                    "guida circolare e sotto i fori ciechi · lamatura ≤ 40 % dello spessore della piastrina.")
 
 
+def _quote_section(geo):
+    """FeedLab LSC: indicative cost of the feed (tube + laser-cut sheet + rolling + joints, from the geometry), the
+    package for a real quote (STEP, DXF of the sheet blanks, parts list) and the online workshops to send it to.
+    Nothing is uploaded by FeedLab (Ivan, 2026-12-05: «una lista di officine come su FeedLab e stima dei prezzi»;
+    «molte sono lamiere tagliate come i setti»)."""
+    from feedlab import cnc_services, costing
+    from feedlab import report as _rep
+    with st.container(border=True):
+        st.subheader("💶 Quanto costa farlo? STIMA del prezzo e preventivo")
+        st.caption("Stima calcolata da FeedLab sulle quote del feed: tubo tagliato e sfacciato al tornio, lamiera "
+                   "tagliata al laser (fondo, anelli, cono), lamiera calandrata dove il tubo commerciale non basta, "
+                   "giunzioni e fori del connettore. Per il prezzo vero carica il pacchetto qui sotto sul sito di "
+                   "un'officina: FeedLab non invia nessun file.")
+        try:
+            est = {q: costing.estimate(geo, q, S.material) for q in (1, 10)}
+        except Exception as ex_:
+            _diag.log_exc("cost estimate")
+            est = None
+            st.caption(_T("Stima non disponibile: {e}", e=ex_))
+        if est is not None:
+            def eur(x):
+                return f"{costing.round_eur(x)} €"
+
+            def lab(r):
+                name, _proc, _vals, extra = r
+                if _proc == "joint":
+                    return _T(name, j=i18n.tr(costing.joining(S.material)), m=extra)
+                if _proc == "print":
+                    return _T(name, n=extra)
+                return i18n.tr(name)
+            lv_ = (("asia", "Asia"), ("europe", "Europa"), ("usa", "USA"))
+            th = 'style="padding:6px 14px;text-align:center;border-bottom:1px solid rgba(128,128,128,.35)"'
+            td = 'style="padding:6px 14px;text-align:center"'
+            tl = 'style="padding:6px 14px;text-align:left"'
+            head1 = f"<th {th}></th>" + "".join(f'<th colspan="2" {th}>{i18n.tr(n)}</th>' for _, n in lv_)
+            head2 = f"<th {th}></th>" + "".join(f"<th {th}>{i18n.tr('1 feed')}</th><th {th}>{i18n.tr('10 feed (cad.)')}</th>"
+                                               for _ in lv_)
+            body = ""
+            for i, r in enumerate(est[1].rows):
+                body += f"<tr><td {tl}>{html.escape(lab(r))}</td>" + "".join(
+                    f"<td {td}>{eur(est[q].rows[i][2][lv])}</td>" for lv, _ in lv_ for q in (1, 10)) + "</tr>"
+            body += (f'<tr style="font-weight:600;border-top:1px solid rgba(128,128,128,.35)"><td {tl}>'
+                     f"{html.escape(i18n.tr('Totale per un feed'))}</td>" + "".join(
+                         f"<td {td}>{eur(est[q].total[lv][1])}</td>" for lv, _ in lv_ for q in (1, 10)) + "</tr>")
+            if est[1].diy:              # only the cut parts: the user rolls, rivets or solders (Ivan: «prezzo alto?»)
+                body += (f"<tr><td {tl}>{html.escape(i18n.tr('Fai da te: tubo e lamiere già tagliati, calandri e rivetti o stagni tu'))}"
+                         "</td>" + "".join(f"<td {td}>{eur(est[q].diy[lv])}</td>" for lv, _ in lv_ for q in (1, 10)) +
+                         "</tr>")
+            _st.markdown(f'<table style="border-collapse:collapse;margin:0.4rem 0 0.2rem 0"><thead><tr>{head1}</tr>'
+                         f"<tr>{head2}</tr></thead><tbody>{body}</tbody></table>", unsafe_allow_html=True)
+            st.warning("⚠️ **È solo una STIMA** (circa ±40 %), non un preventivo: il prezzo vero lo dà l'officina "
+                       "quando carichi il pacchetto. IVA e spedizione escluse.")
+            if costing.material_class(S.material) is None:
+                st.caption("Feed stampato in 3D: prezzo della sola stampa, a pezzi se il feed supera il piano della "
+                           "stampante. La metallizzazione (vernice al rame o elettrodeposizione) è a parte.")
+            else:
+                st.caption("Calandratura e saldatura dei cilindri larghi e del cono: pochi siti le prezzano subito, "
+                           "spesso serve una richiesta o un'officina vicina. Al posto della saldatura vanno bene anche "
+                           "rivetti o viti, purché il contatto elettrico sia continuo lungo tutta la giunzione.")
+            if costing.plated(S.material):
+                st.caption("Argentatura stimata in base alla superficie: chiedila esplicitamente.")
+        _st.markdown("**📦 " + i18n.tr("Pacchetto per il preventivo") + "** — " +
+                     i18n.tr("lo STEP del feed, il DXF delle lamiere da tagliare al laser e la distinta dei pezzi (CSV)."))
+        k1, k2, _k3 = st.columns([3, 2, 2], vertical_alignment="bottom")
+        _sig = (S.feed_kind, S.f_ghz, S.material, repr(geo.params))
+        if k1.button("📦 Prepara il pacchetto (STEP + DXF + CSV)", key="quote_pack"):
+            with st.spinner("OpenCascade…"):
+                wdir = WORK / "outputs"
+                wdir.mkdir(exist_ok=True)
+                base = f"FeedLab_{S.feed_kind}_{S.f_ghz:.3f}GHz"
+                _en = i18n.get_lang() == "en"
+                files = {f"{base}.stp": cad.export_step(geo, wdir / "feed_quote.step").read_bytes(),
+                         f"{base}_{'sheet_blanks' if _en else 'lamiere'}.dxf": costing.blanks_dxf(geo, i18n.tr),
+                         f"{base}_{'parts' if _en else 'distinta'}.csv": costing.cut_list_csv(geo, S.material, i18n.tr)}
+                S["quote_zip"] = (_sig, _rep.zip_all(files))
+        if S.get("quote_zip") and S["quote_zip"][0] == _sig:
+            k2.download_button("⬇️ Scarica il pacchetto (ZIP)", S["quote_zip"][1],
+                               file_name=f"FeedLab_{'quote' if i18n.get_lang() == 'en' else 'preventivo'}_{S.f_ghz:g}GHz.zip",
+                               mime="application/zip", key="quote_zip_dl")
+        with st.expander("🌍 Officine online: carica il pacchetto e ricevi il preventivo", expanded=False):
+            lang = i18n.get_lang()
+            st.caption("Solo servizi online, controllati il 5/12/2026. Per le lamiere carica il DXF, per i tubi e la "
+                       "tornitura lo STEP. Nessun accordo commerciale con FeedLab.")
+            for proc, p_it, p_en in cnc_services.PROCESSES:
+                _st.markdown(f"#### {p_en if lang == 'en' else p_it}")
+                cols = st.columns(len(cnc_services.REGIONS))
+                for col, (reg, it_, en_) in zip(cols, cnc_services.REGIONS):
+                    items = cnc_services.by_region(reg, lang, proc)
+                    if items:
+                        col.markdown(f"**{en_ if lang == 'en' else it_}**  \n" +
+                                     "  \n".join("• " + cnc_services.line(s_, lang) for s_ in items))
+
+
 def _screw_advice(plv, gfeed, d, system):
     """Recommended screws with their commercial length (the same ones drawn in the 3D detail), for every scheme."""
     from feedlab import assembly3d
@@ -2722,6 +2904,12 @@ with tabs[9]:
                         else "text/csv" if name.endswith(".csv") else "application/zip" if name.endswith(".zip")
                         else "application/octet-stream")
                 st.download_button(f"⬇️ {name}", data, file_name=name, mime=mime, key=f"dl_{name}")
+        # price ESTIMATE, package for the quote and online workshops (as in FeedLab, adapted to sheet + tube feeds)
+        try:
+            _quote_section(current_geometry())
+        except Exception as ex_:
+            _diag.log_exc("cost estimate")
+            st.caption(_T("Stima dei costi non disponibile: {e}", e=ex_))
     st.divider()
     # the three ways to open a project, side by side (they wrap on narrow windows)
     _oc = st.columns(3, gap="large")

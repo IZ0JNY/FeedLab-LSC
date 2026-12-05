@@ -72,7 +72,7 @@ The program grew from a simple idea: numerical simulation of feeds should not be
 | What's new | Where | Section |
 |---|---|---|
 | **FeedLab 1.0.0**: first stable version, no longer labelled BETA TEST (follows 0.4.35) | sidebar · ℹ️ Credits | §4.4 |
-| **☕ Buy me a coffee**: FeedLab stays free; whoever wants can support it with a PayPal donation (Aluminium, Brass, Copper, Silver, Gold, Platinum) and is listed among the sponsors in the credits. The same buttons are at the bottom of the download page | ℹ️ Credits | §19 |
+| **💙 Support FeedLab LSC**: highlighted box with six little feeds coloured in the metal of each level (Aluminium €5, Brass €10, Copper €20, Silver €50, Gold €100, Platinum any amount): choose the level and press **Donate with PayPal**. The same levels are also at the bottom of the download page | ℹ️ Credits | §19 |
 
 ## 2. Feed theory in brief
 
@@ -874,6 +874,8 @@ A green line confirms the active **base drilling** ("Base drilling active for th
 
 ### 15.2 Scripts for full-wave simulators (openEMS, CST)
 
+After version 0.2.0 this section is in the 🖥️ Full-wave openEMS tab, sub-tab **⑥ Feed+Dish simulation** (no longer under Drawing & STEP), without the λ/4 plate and WR waveguide.
+
 ![openEMS script and CST macro]({IMG}/s29_scripts.jpg)
 
 For those who have openEMS or CST Studio Suite on another PC: the designed feed, with a TE11 waveguide port, open boundaries and far-field monitors, ready to simulate. Each ZIP contains the instructions (README).
@@ -1133,9 +1135,9 @@ The tab shows author and version, the **licence** (GNU GPL v3 or later: you may 
 
 Whoever tests FeedLab, reports bugs and shares measurements is credited here and in the `CONTRIBUTORS.md` file of the repository.
 
-### 19.1 ☕ Buy me a coffee
+### 19.1 💙 Support FeedLab LSC
 
-FeedLab is free and took hundreds of hours of development. If you would like to support it, you can make a donation with PayPal: donors are listed among the sponsors in the credits. At the top of Credits there are six small buttons, **Aluminium**, **Brass**, **Copper**, **Silver**, **Gold** and **Platinum** (any amount, for whoever wants to give more): each one opens the PayPal donation page in the browser. The same buttons are at the bottom of the download page on GitHub. Write your name and call sign in the PayPal message to be listed among the sponsors. The list of sponsors is kept only on GitHub, in the repository's `SPONSORS.md` file, so it is updated without a new version: Credits has the **🏅 List of sponsors on GitHub** link.
+At the top of Credits there is the light-blue **💙 Support FeedLab LSC** box: «FeedLab LSC is the result of hundreds of hours of design and development. If you use it and find it useful, please consider a small donation towards its continued development. FeedLab LSC will be grateful!» Below the button there are six little feeds, each coloured in the metal of its level: **Aluminium €5**, **Brass €10**, **Copper €20**, **Silver €50**, **Gold €100** and **Platinum**, which is any amount (selected when the window opens). Press the button under a feed to choose that level: the chosen feed has a blue frame. The large **💳 Donate with PayPal** button shows the chosen level and opens the PayPal donation page in the browser with that amount (with Platinum you type the amount yourself). The same levels are at the bottom of the download page on GitHub.
 
 ## 20. Complete example: 24 GHz EME feed for a 2.4 m offset dish
 

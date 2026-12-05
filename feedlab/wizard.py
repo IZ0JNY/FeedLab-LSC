@@ -29,10 +29,14 @@ class Dish:
     note: str = ""
     # FeedLab LSC: the surface of the dish (solid or wire mesh), its accuracy and an optional central obstruction
     surface: str = "solid"    # "solid" | "mesh"
-    mesh_mm: float | None = None   # mesh opening (side of the square hole)
-    wire_mm: float | None = None   # wire diameter
+    mesh_mm: float | None = None   # pitch of the square grid (centre to centre) used by Otoshi's formula
+    wire_mm: float | None = None   # wire diameter of that grid
     rms_mm: float | None = None    # surface accuracy (Ruze)
     block_mm: float | None = None  # central obstruction (feed, support): None = the feed's own size
+    # kind of mesh and the dimensions the user typed (A, B, d as in the 3D sketch); mesh_mm/wire_mm are the
+    # equivalent square grid of reflector.mesh_equivalent (the same values for a square mesh)
+    mesh_kind: str = "square"
+    mesh_dims: dict | None = None
 
     @property
     def opening_deg(self) -> float:
@@ -99,7 +103,7 @@ def dish_from_offset_tv(long_axis: float, short_axis: float, depth: float) -> Di
     r = reflector.offset_from_tv_measurements(long_axis, short_axis, depth)
     g = r["geometry"]
     return Dish("offset", short_axis, g.fD_equiv, r["f"],
-                note=f"f={r['f']:.1f} mm, stringa inferiore {r['bottom_string']:.1f} mm, superiore {r['top_string']:.1f} mm, "
+                note=f"f={r['f'] / 10:.1f} cm, stringa inferiore {r['bottom_string'] / 10:.1f} cm, superiore {r['top_string'] / 10:.1f} cm, "
                      f"illuminazione {g.psi_L:.1f}°…{g.psi_U:.1f}°, puntamento feed {g.feed_pointing():.1f}° dall'asse")
 
 

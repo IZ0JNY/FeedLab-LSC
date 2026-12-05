@@ -279,7 +279,7 @@ def _tube(p0, p1, rad: float, n: int = 12):
     return v, np.array(f, int)
 
 
-def model_figure(geo, dish: dict, height: int = 520):
+def model_figure(geo, dish: dict, height: int = 520, mesh_surface: bool = False):
     """Plotly 3D view of what the openEMS / CST model holds: the feed (body of revolution), its probes, the
     paraboloid, the struts and the focus. Same coordinates as the model (mm): feed axis z, dish in front (+z)."""
     import plotly.graph_objects as go
@@ -312,9 +312,28 @@ def model_figure(geo, dish: dict, height: int = 520):
     if dish:
         R, fl = 0.5 * dish["D"], dish["f"]
         z_v = dish["z_focus"] + fl
-        r = np.linspace(0.0, R, 40)
-        v, f = _lathe(r, z_v - r ** 2 / (4 * fl), 72)
-        mesh(v, f, "#9aa7b4", _tr("parabola"), opacity=0.55)
+        if mesh_surface:     # wire-mesh dish: drawn as a net (rings + spokes, not at the real pitch, too fine to see)
+            n_r, n_s = 14, 48
+            xs, ys, zs = [], [], []
+            ph = np.linspace(0, 2 * np.pi, 145)
+            for rr in np.linspace(R / n_r, R, n_r):
+                xs += list(rr * np.cos(ph)) + [None]; ys += list(rr * np.sin(ph)) + [None]
+                zs += [z_v - rr ** 2 / (4 * fl)] * len(ph) + [None]
+            rr = np.linspace(0, R, 30)
+            for a in np.linspace(0, 2 * np.pi, n_s, endpoint=False):
+                xs += list(rr * np.cos(a)) + [None]; ys += list(rr * np.sin(a)) + [None]
+                zs += list(z_v - rr ** 2 / (4 * fl)) + [None]
+            tr.append(go.Scatter3d(x=xs, y=ys, z=zs, mode="lines", line=dict(color="#7b8794", width=2),
+                                   name=_tr("parabola") + " (" + _tr("rete") + ")", hoverinfo="name"))
+        else:                # solid dish: fine mesh, smooth shading and a grey shade growing with depth (concave look)
+            r = np.linspace(0.0, R, 90)
+            v, f = _lathe(r, z_v - r ** 2 / (4 * fl), 180)
+            tr.append(go.Mesh3d(x=v[:, 0], y=v[:, 1], z=v[:, 2], i=f[:, 0], j=f[:, 1], k=f[:, 2],
+                                intensity=np.hypot(v[:, 0], v[:, 1]), colorscale=[[0, "#6f7c89"], [1, "#d5dde4"]],
+                                showscale=False, flatshading=False, name=_tr("parabola"), showlegend=True,
+                                lighting=dict(ambient=0.45, diffuse=0.9, specular=0.25, roughness=0.6,
+                                              facenormalsepsilon=0, vertexnormalsepsilon=0),
+                                lightposition=dict(x=3e4, y=-3e4, z=5e4), hoverinfo="name"))
         st = dish.get("struts") or {}
         for k in range(int(st.get("n") or 0)):
             a = np.radians(st["angle0"] + 360.0 * k / st["n"])
@@ -326,11 +345,23 @@ def model_figure(geo, dish: dict, height: int = 520):
             mesh(v, f, "#444444" if st["mat"] == "metal" else "#c8e6a0", _tr("supporti"), show=k == 0)
         tr.append(go.Scatter3d(x=[0], y=[0], z=[dish["z_focus"]], mode="markers", marker=dict(size=5, color="red"),
                                name=_tr("fuoco")))
+    # shown like a real antenna (Ivan, 2026-12-05: "seen from below it looks like an umbrella"): the dish low,
+    # pointing up at VIEW_ELEV_DEG towards +x, feed and struts in front of it. Only the view turns, not the model.
+    e = np.radians(VIEW_ELEV_DEG)
+    th = np.arctan2(-np.cos(e), -np.sin(e))            # rotation about y taking the beam (−z) to (cos e, 0, sin e)
+    c_, s_ = np.cos(th), np.sin(th)
+    for t_ in tr:
+        x_, z_ = np.asarray(t_.x, float), np.asarray(t_.z, float)
+        t_.x, t_.z = x_ * c_ + z_ * s_, -x_ * s_ + z_ * c_
     fig = go.Figure(tr)
+    ax = dict(visible=False)
     fig.update_layout(height=height, margin=dict(l=0, r=0, t=10, b=0), legend=dict(orientation="h"),
-                      scene=dict(aspectmode="data", xaxis_title="x mm", yaxis_title="y mm", zaxis_title="z mm",
-                                 camera=dict(eye=dict(x=1.6, y=-1.3, z=0.5), up=dict(x=0, y=0, z=1))))
+                      scene=dict(aspectmode="data", xaxis=ax, yaxis=ax, zaxis=ax,
+                                 camera=dict(eye=dict(x=1.05, y=-1.35, z=0.4), up=dict(x=0, y=0, z=1))))
     return fig
+
+
+VIEW_ELEV_DEG = 30.0      # elevation of the dish in the 3D view
 
 
 # ------------------------------------------------------------------ CST far-field text files (ANTC input)
