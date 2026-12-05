@@ -79,7 +79,7 @@ darebbe 14 mm).
      d'ingresso. Primo calcolo già in `feedlab/probe.py` (non ancora collegato all'interfaccia);
    - schede «Montaggio feed + piastrina» e «Piastrina WR» sostituite da «Ingresso coassiale»; via le opzioni CNC;
    - openEMS: per ora porta TE11 nella guida tonda come in FeedLab, poi porta coassiale con la sonda vera.
-2. **Feed a septum** (OK1DFC quadrato, septum con choke tondo, **OM6AA circolare**)
+2. **Feed a septum** (OK1DFC quadrato, septum con choke tondo, **OM6AA circolare**): ✅ fatto in 0.3.0, scheda «🌀 Feed septum», risultati in `fdtd/RISULTATI_septum.md`
    - modello 3D openEMS senza simmetrie, porte coassiali TX/RX;
    - risultati: S11, isolamento, rapporto assiale, diagrammi in circolare (RHCP/LHCP);
    - disegni: setto a gradini quotato, sviluppo della lamiera, foratura dei connettori.

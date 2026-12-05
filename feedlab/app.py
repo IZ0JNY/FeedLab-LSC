@@ -1081,7 +1081,8 @@ with st.sidebar:
 
 tabs = st.tabs(["🧭 Procedura guidata", "📐 Progetto feed", "🎛️ Laboratorio", "📈 Simulazione & S11", "🌐 Lobo 3D",
                 "🧊 Modello 3D", "🔌 Ingresso coassiale", "📄 Disegno & STEP",
-                "🖥️ Full-wave openEMS", "📦 Output di progetto", "🧪 Misure vs simulazione", "ℹ️ Credits"])
+                "🖥️ Full-wave openEMS", "📦 Output di progetto", "🧪 Misure vs simulazione", "🌀 Feed septum",
+                "ℹ️ Credits"])
 
 
 def _project_snapshot():
@@ -3285,6 +3286,11 @@ def _measure_tab(geo, dish, f0):
 with tabs[10], contextlib.suppress(_Skip):
     _need()
     _measure_tab(current_geometry(), S.dish or wizard.dish_from_prime(600, 0.6), S.f_ghz)
+
+# ---------------------------------------------------------------- septum feeds (FeedLab LSC, phase 2)
+with tabs[11]:
+    from feedlab import app_septum
+    app_septum.render(S)
 
 with tabs[-1]:
     from feedlab import credits as _credits

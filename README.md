@@ -9,7 +9,7 @@ stesso PC. Piano di lavoro, bande, feed e fasi in [`PIANO_LSC.md`](PIANO_LSC.md)
 
 Differenze da FeedLab:
 - **bande** 1296 MHz (23 cm), 2320 e 2304 MHz (13 cm), 3400 MHz (9 cm), 5760 MHz (6 cm) e frequenza libera da 1200 a 9500 MHz (anche non canonica, es. 8400 MHz);
-- **feed**: W2IMU dual-mode, VE4MA / Super-VE4MA, Chaparral (i feed a septum OK1DFC, W1GHZ e OM6AA arrivano nella fase 2);
+- **feed**: W2IMU dual-mode, VE4MA / Super-VE4MA, Chaparral e i feed a septum OK1DFC, W1GHZ e OM6AA (due connettori, RHCP e LHCP);
 - **parabola** solo custom: primo fuoco o offset, piena o a rete (maglia e Ø del filo, con perdita e fuga calcolate),
   precisione della superficie e ostacolo centrale; se non li inserisci partono valori tipici della banda;
 - **ingresso coassiale** N o SMA al posto di flange WR e piastrina λ/4: una sonda (lineare) o due a 90° (circolare con
