@@ -18,18 +18,30 @@ def test_equivalents_on_the_safe_side():
     assert g == pytest.approx(12.7 * 2 / math.sqrt(3)) and reflector.mesh_leakage(g, d, lam) > sq
     g, d = reflector.mesh_equivalent("expanded", 12.7 * math.sqrt(2), 12.7 * math.sqrt(2), 2.0)
     assert g == pytest.approx(12.7) and d == 1.0                   # a square grid turned by 45°
-    g, d = reflector.mesh_equivalent("perforated", 8.0, 5.0)
-    assert (g, d) == (8.0, 1.5)
+
+def test_perforated_hole_smaller_than_pitch():
     with pytest.raises(ValueError):
-        reflector.mesh_equivalent("perforated", 5.0, 6.0)
+        reflector.mesh_equivalent("perforated", 5.0, 6.0, t=1.0)
+
+
+def test_perforated_is_otoshi_1972_at_every_frequency():
+    # Otoshi (IEEE MTT-20, 1972): T = 20·log10(3·ab·λ / (2π·B³)) + 32·t/B, ab = A²·√3/2 (60° staggered holes)
+    A, B, t = 7.6, 5.3, 1.0
+    T = reflector.perforated_transmission_db(A, B, t, 231.3)
+    assert T == pytest.approx(20 * math.log10(3 * A * A * math.sqrt(3) / 2 * 231.3 / (2 * math.pi * B ** 3)) + 32 * t / B)
+    g, d = reflector.mesh_equivalent("perforated", A, B, t=t)
+    for lam in (231.3, 125.0, 88.2, 52.0):
+        assert reflector.mesh_transmission_db(g, d, lam) == pytest.approx(
+            reflector.perforated_transmission_db(A, B, t, lam), abs=1e-9)
+    assert reflector.perforated_transmission_db(A, B, 2 * t, 231.3) == pytest.approx(T + 32 * t / B)
 
 
 @pytest.mark.parametrize("kind,a", [("square", (12.7, None, 1.0)), ("hex", (13.0, None, 0.8)),
                                     ("expanded", (25.0, 12.0, 1.5)), ("perforated", (8.0, 5.0, None))])
 def test_3d_has_quotes(kind, a):
-    fig = mesh3d.figure(kind, *a)
+    fig = mesh3d.figure(kind, *a, t=1.0 if kind == "perforated" else None)
     letters = {n.text.replace("<b>", "").replace("</b>", "") for n in fig.layout.scene.annotations}
-    assert letters == {"A"} | ({"B"} if a[1] else set()) | ({"d"} if a[2] else set())
+    assert letters == {"A"} | ({"B"} if a[1] else set()) | ({"d"} if a[2] else set()) | ({"t"} if kind == "perforated" else set())
     assert fig.data[0].type == "mesh3d" and len(fig.data[0].i) > 100
 
 

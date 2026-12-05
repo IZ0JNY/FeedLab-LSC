@@ -44,8 +44,17 @@ TECH_SOURCES = [
      "interazione tra feed e parabola su guadagno, S12, rapporto assiale e lobo; G/T in funzione dell'elevazione dal lobo intero", ""),
     ("Martin Macaš, Rastislav Galuščák", "*ANTC*, codice Matlab per la temperatura d'antenna (2009)",
      "temperatura d'antenna e G/T in funzione dell'elevazione dal campo lontano CST, tabella di temperatura di brillanza", ""),
-    ("T. Y. Otoshi (JPL)", "*Radio Frequency Transmission Through Wire Mesh*, Artech House 2008",
-     "trasmissione e perdita delle parabole a rete", ""),
+    ("T. Y. Otoshi (JPL)", "*Noise Temperature Theory and Applications for Deep Space Communications Antenna "
+     "Systems*, Artech House 2008", "trasmissione e perdita delle parabole a rete", ""),
+    ("T. Y. Otoshi (JPL)", "*A study of microwave leakage through perforated flat plates*, IEEE Trans. MTT-20, "
+     "pp. 235–236 (1972)", "perdita della lamiera forata a fori tondi, con la correzione per lo spessore",
+     "https://ntrs.nasa.gov/citations/19720037893"),
+    ("T. Y. Otoshi (JPL)", "*A Study of Microwave Transmission Through Perforated Flat Plates*, JPL Space Programs / "
+     "DSN Progress Report vol. II, pp. 80–85 (1971)", "prove della formula: fori da 1,6 a 12,7 mm, lamiere da 0,08 a "
+     "2,3 mm, scarto entro 1 dB in banda S", "https://ipnpr.jpl.nasa.gov/progress_report/II/IIO.html"),
+    ("C. C. Chen", "*Transmission of Microwave Through Perforated Flat Plates of Finite Thickness*, IEEE Trans. "
+     "MTT-21, pp. 1–6 (1973)", "teoria completa della lamiera forata spessa (fori tondi e rettangolari)",
+     "https://doi.org/10.1109/TMTT.1973.1127906"),
     ("J. W. M. Baars", "*The Paraboloidal Reflector Antenna in Radio Astronomy and Communication*, Springer 2007",
      "ombra e diffusione dei supporti del feed", ""),
     ("J. Ruze (1966), Hammerstad & Bekkadal", "perdita per errori di superficie, rugosità e perdite ohmiche", "", ""),
