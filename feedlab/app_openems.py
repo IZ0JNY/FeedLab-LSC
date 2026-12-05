@@ -1115,7 +1115,7 @@ def render(S, geo, polar_fig, feed_dish=None):
                "per questo la avvii tu, quando serve, e gira in background.")
     dish = S.dish or wizard.dish_from_prime(600, 0.6)
     t = st.tabs(["① Installazione openEMS", "② Nuova analisi", "③ Simulazioni", "④ Risultati", "⑤ Space mapping",
-                 "⑥ Simulazione feed + parabola"])
+                 "⑥ Simulazione feed + parabola", "⑦ Modello STEP (CST)"])
     with t[0]:
         _install_section(S)
     with t[1]:
@@ -1129,6 +1129,63 @@ def render(S, geo, polar_fig, feed_dish=None):
     with t[5]:          # scripts for openEMS / CST with the dish in front (Ivan, 2026-12-05: from the Drawing tab)
         if feed_dish is not None:
             feed_dish()
+    with t[6]:          # a whole feed + dish model from a STEP file, as it is (Bill KB2SA, 2026-12-05)
+        _step_section(S)
+
+
+# ================================================================== 7. STEP model (CST export)
+@_st.cache_data(show_spinner=False, max_entries=4)
+def _step_import_cached(data: bytes, name: str, f0: float, cells: int, air: int) -> dict:
+    import tempfile
+    from feedlab import openems_step
+    with tempfile.TemporaryDirectory() as td:
+        p = Path(td) / name
+        p.write_bytes(data)
+        return openems_step.import_step(p, f0, 1.05 * f0, cells, air)
+
+
+def _step_section(S):
+    from feedlab import openems_step
+    st.subheader("Modello STEP: feed + parabola così com'è")
+    st.caption("Carica il modello 3D completo esportato da CST o da un CAD (STEP AP203/AP214/AP242, millimetri): feed, "
+               "sonde con il loro coassiale, setto, choke, parabola primo fuoco e bordo. Ogni solido diventa metallo "
+               "perfetto in openEMS senza cambiare forma; i solidi «Air» restano vuoti. Ogni coassiale (pin dentro un "
+               "tubo, a filo all'estremità esterna) diventa una porta da 50 Ω. Una simulazione per porta, come in CST.")
+    up = st.file_uploader("File STEP", type=["stp", "step"], key="oems_step_file")
+    c = st.columns(3)
+    f0 = c[0].number_input("Frequenza (MHz)", 1200.0, 9500.0, 1296.0, 1.0, key="oems_step_f") / 1000.0
+    cells = c[1].selectbox("Celle per λ nel feed", [30, 50, 100, 120], index=2, key="oems_step_cells",
+                           help="100 per i risultati; 30 solo per una prova veloce")
+    air = c[2].selectbox("Celle per λ in aria", [12, 16, 20], index=1, key="oems_step_air",
+                         help="tra feed e parabola e fino al bordo del dominio")
+    if up is None:
+        return
+    try:
+        with st.spinner("Lettura dello STEP e conversione (circa un minuto)..."):
+            G = _step_import_cached(up.getvalue(), up.name, float(f0), int(cells), int(air))
+    except Exception as e:
+        st.error(i18n.tr("Lo STEP non si può convertire: {e}").format(e=e))
+        return
+    d = G["dish"]
+    st.success(i18n.tr("Parabola Ø {D:.1f} cm, f/D {fD:.3f}, fuoco a {foc:+.1f} mm dalla bocca del feed; {n} porte "
+                       "coassiali.").format(D=d["D"] / 10.0, fD=d["fD"], foc=d["focus_mm"], n=len(G["ports"])))
+    st.dataframe(openems_step.report_rows(G), hide_index=True, width="stretch")
+    if not G["ports"]:
+        st.warning("Nessuna porta coassiale trovata: serve un pin dentro un tubo, a filo all'estremità esterna.")
+        return
+    cfg = openems_step.default_config(G, air_cells_per_lambda=int(air))
+    c = st.columns(2)
+    c[0].download_button("📦 File openEMS (una cartella per porta)", openems_step.scripts_zip(G, cfg),
+                         file_name=f"openems_{Path(up.name).stem}.zip", mime="application/zip", key="oems_step_zip",
+                         help="script per ogni porta, run_both.py e istruzioni: si lanciano su qualsiasi PC con openEMS")
+    inst = openems_local.find_install()
+    py = openems_local.find_working_python(inst) if inst.found else None
+    if c[1].button("▶️ Avvia qui in background (una simulazione per porta)", disabled=not py, key="oems_step_run"):
+        jobs = openems_step.create_jobs(G, cfg, label=Path(up.name).stem)
+        openems_local.start_batch(jobs, py["python"], inst)
+        st.success("Simulazioni avviate: le segui in ③ Simulazioni, i risultati sono in ④ Risultati.")
+    if not py:
+        c[1].caption("openEMS non installato: scheda ① Installazione.")
 
 
 # ================================================================== 5. space mapping

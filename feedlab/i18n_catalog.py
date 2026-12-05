@@ -2786,4 +2786,33 @@ ENTRIES = [
 
     ("Rotella: scorre la pagina · Ctrl + rotella (⌘ + rotella su Mac): zoom · trascina: ruota · 🏠 nella barra del grafico: torna al pezzo intero",
      'Wheel: scrolls the page · Ctrl + wheel (⌘ + wheel on a Mac): zoom · drag: rotate · 🏠 in the chart toolbar: back to the whole part'),
+
+    # ⑦ STEP model (openems_step)
+    ('⑦ Modello STEP (CST)', '⑦ STEP model (CST)'),
+    ("Modello STEP: feed + parabola così com'è", 'STEP model: feed + dish as it is'),
+    ("Carica il modello 3D completo esportato da CST o da un CAD (STEP AP203/AP214/AP242, millimetri): feed, "
+     "sonde con il loro coassiale, setto, choke, parabola primo fuoco e bordo. Ogni solido diventa metallo "
+     "perfetto in openEMS senza cambiare forma; i solidi «Air» restano vuoti. Ogni coassiale (pin dentro un "
+     "tubo, a filo all'estremità esterna) diventa una porta da 50 Ω. Una simulazione per porta, come in CST.",
+     'Load the whole 3D model exported from CST or from a CAD program (STEP AP203/AP214/AP242, millimetres): feed, '
+     'probes with their coax, septum, choke, prime-focus reflector and rim. Every solid becomes a perfect conductor '
+     'in openEMS with no change of shape; «Air» solids stay empty. Every coax (pin inside a tube, flush at the outer '
+     'end) becomes a 50 Ω port. One simulation per port, as in CST.'),
+    ('File STEP', 'STEP file'),
+    ('tra feed e parabola e fino al bordo del dominio', 'between feed and reflector and out to the edge of the domain'),
+    ('Lettura dello STEP e conversione (circa un minuto)...', 'Reading and converting the STEP file (about a minute)...'),
+    ('Lo STEP non si può convertire: {e}', 'The STEP file cannot be converted: {e}'),
+    ("Parabola Ø {D:.1f} cm, f/D {fD:.3f}, fuoco a {foc:+.1f} mm dalla bocca del feed; {n} porte coassiali.",
+     'Reflector Ø {D:.1f} cm, f/D {fD:.3f}, focus {foc:+.1f} mm from the feed mouth; {n} coaxial ports.'),
+    ('Solido', 'Solid'),
+    ('Nel modello openEMS', 'In the openEMS model'),
+    ("Nessuna porta coassiale trovata: serve un pin dentro un tubo, a filo all'estremità esterna.",
+     'No coaxial port found: a pin inside a tube, flush at the outer end, is needed.'),
+    ('📦 File openEMS (una cartella per porta)', '📦 openEMS files (one folder per port)'),
+    ('script per ogni porta, run_both.py e istruzioni: si lanciano su qualsiasi PC con openEMS',
+     'a script for each port, run_both.py and instructions: they run on any PC with openEMS'),
+    ('▶️ Avvia qui in background (una simulazione per porta)', '▶️ Run here in the background (one simulation per port)'),
+    ('Simulazioni avviate: le segui in ③ Simulazioni, i risultati sono in ④ Risultati.',
+     'Simulations started: follow them in ③ Simulations, the results are in ④ Results.'),
+    ('openEMS non installato: scheda ① Installazione.', 'openEMS not installed: tab ① Installation.'),
 ]
