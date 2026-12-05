@@ -1,1 +1,1 @@
-optimize_septum.py --kind om6aa --probe-only --budget 45 --hours 5.0
+verify_septum.py dish ok1dfc 1900 0.35 1
