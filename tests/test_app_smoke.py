@@ -137,7 +137,7 @@ def test_3cm_works_like_feedlab(isolated):
         assert any(o.startswith(n) for o in k.options), (n, k.options)
     assert not any(o.startswith("KB2SA") for o in k.options)
     tabs = [t.label for t in at.tabs]
-    assert "🔩 Montaggio feed + piastrina" in tabs and "🔲 Piastrina WR" in tabs and "🔌 Ingresso coassiale" not in tabs
+    assert "🔩 Montaggio feed + piastrina" in tabs and "🔲 Piastrina WR" in tabs and "Ingresso coassiale" not in tabs
     assert "🌀 Feed septum" not in tabs
     assert at.radio(key="x_out").options == ["WR-75", "WR-90"]
     assert at.radio(key="x_out").value == "WR-90" and at.session_state["wr_wg"] == "WR-90"
@@ -150,7 +150,7 @@ def test_3cm_works_like_feedlab(isolated):
     assert not at.exception, _errors(at)
     assert at.session_state["feed_kind"] is None
     tabs = [t.label for t in at.tabs]
-    assert "🔌 Ingresso coassiale" in tabs and "🌀 Feed septum" in tabs and "🔲 Piastrina WR" not in tabs
+    assert "Ingresso coassiale" in tabs and "🌀 Feed septum" in tabs and "🔲 Piastrina WR" not in tabs
 
 
 def test_dimension_edit_with_apply_button(isolated):

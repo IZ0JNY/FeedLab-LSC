@@ -870,18 +870,72 @@ def _diag_dialog():
     st.caption(_T("File di log: {p}", p=_diag.log_path()))
 
 
+# icon of the coaxial input: an SMA panel jack seen from the front (square flange, 4 holes, gold thread, PTFE, pin),
+# in place of the 🔌 plug (Ivan 5/12/2026: «cambia l'icona del connettore coassiale, mettici un connettore SMA»)
+_SMA_SVG = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">'
+            '<rect x="1" y="1" width="22" height="22" rx="2.5" fill="#c9ccd1" stroke="#5f646c" stroke-width="1"/>'
+            + "".join(f'<circle cx="{x}" cy="{y}" r="1.5" fill="#fff" stroke="#5f646c" stroke-width=".6"/>'
+                      for x in (4.6, 19.4) for y in (4.6, 19.4))
+            + '<circle cx="12" cy="12" r="7.3" fill="#e0aa22" stroke="#8a6510" stroke-width=".8"/>'
+              '<circle cx="12" cy="12" r="6.1" fill="none" stroke="#b5860f" stroke-width=".7"/>'
+              '<circle cx="12" cy="12" r="4.3" fill="#fbfbfb" stroke="#9a9a9a" stroke-width=".5"/>'
+              '<circle cx="12" cy="12" r="1.4" fill="#e0aa22" stroke="#8a6510" stroke-width=".5"/></svg>')
+SMA_ICON = "data:image/svg+xml;base64," + __import__("base64").b64encode(_SMA_SVG.encode()).decode()
+
+
+def _coax_icon_css(keys):
+    """The SMA icon in front of the label of the Ingresso coassiale tab (only the page's main tab bar)."""
+    if "coax" not in keys:
+        return
+    n = keys.index("coax") + 1
+    st.markdown(f"""<style>
+.st-key-main_tabs [role="tablist"]:not(.st-key-main_tabs [role="tabpanel"] [role="tablist"]) > [role="tab"]:nth-of-type({n}) p::before {{
+  content: ""; display: inline-block; width: 1.15em; height: 1.15em; margin-right: .4em; vertical-align: -0.22em;
+  background: url("{SMA_ICON}") no-repeat center / contain;
+}}
+</style>""", unsafe_allow_html=True)
+
+
+def _goto_wizard():
+    """A new frequency chosen in the sidebar, from any tab: the page goes back to 🧭 Procedura guidata (Ivan,
+    5/12/2026), where the feed is chosen again for that band."""
+    S["_goto_wizard"] = S.get("_goto_wizard_n", 0) + 1
+
+
+def _goto_wizard_js():
+    """Selects the first main tab (🧭 Procedura guidata) in the browser after a frequency change. Streamlit keeps the
+    selected tab in the page only, so a tiny script clicks it; the counter makes each request a new component."""
+    n = S.pop("_goto_wizard", None)
+    if not n:
+        return
+    S["_goto_wizard_n"] = n
+    _components.html(r"""<script>
+/* %d */
+(function () {
+  const D = window.parent.document;
+  const go = (k) => {
+    const t = D.querySelector('[data-testid="stMain"] [role="tab"]');
+    if (t) { if (t.getAttribute('aria-selected') !== 'true') t.click(); }
+    else if (k < 40) setTimeout(() => go(k + 1), 100);
+  };
+  go(0);
+})();
+</script>""" % n, height=0)
+
+
 with st.sidebar:
     st.title(f"📡 FeedLab LSCX {feedlab.__version__}")
     st.subheader("Progettazione di feed per parabole a 23, 13, 9, 6 e 3 cm")
     st.caption("1,2–10,5 GHz · Software progettato da Ivan IZ0JNY")
     _bands = list(BANDS) + ["Altra frequenza…"]
-    band = st.selectbox("Banda", _bands, index=None, placeholder="Seleziona frequenza", key="band_sel")
+    band = st.selectbox("Banda", _bands, index=None, placeholder="Seleziona frequenza", key="band_sel",
+                        on_change=_goto_wizard)
     if band is None:
         S.f_ghz = None
     elif band == "Altra frequenza…":
         # any frequency 1200-10500 MHz, also a non-standard one (Ivan: «tipo 8400 MHz»)
         S.f_ghz = st.number_input("Frequenza (MHz)", F_MIN_GHZ * 1000, F_MAX_GHZ * 1000,
-                                  float(S.get("f_other_mhz") or 1296.0), 1.0, format="%.1f", key="f_other_mhz",
+                                  float(S.get("f_other_mhz") or 1296.0), 1.0, format="%.1f", key="f_other_mhz", on_change=_goto_wizard,
                                   help="qualsiasi frequenza da 1200 a 10500 MHz, anche fuori dalle bande "
                                        "(es. 8400 MHz); da 10000 MHz il programma lavora come FeedLab") / 1000.0
     else:
@@ -1090,11 +1144,13 @@ _X_WR = _X and S.get("x_out") in X_OUTPUTS         # 3 cm: always a WR guide + �
 _TAB_LIST = [("wizard", "🧭 Procedura guidata"), ("design", "📐 Progetto feed"), ("lab", "🎛️ Laboratorio"),
              ("sim", "📈 Simulazione & S11"), ("lobe", "🌐 Lobo 3D"), ("model", "🧊 Modello 3D"),
              *([("mount", "🔩 Montaggio feed + piastrina"), ("plate", "🔲 Piastrina WR")] if _X_WR else
-               [("coax", "🔌 Ingresso coassiale")]),
+               [("coax", "Ingresso coassiale")]),         # its icon is an SMA connector, drawn by _coax_icon_css
              ("drawing", "📄 Disegno & STEP"), ("openems", "🖥️ Full-wave openEMS"), ("output", "📦 Output di progetto"),
              ("measure", "🧪 Misure vs simulazione"), *([] if _X else [("septum", "🌀 Feed septum")]),
              ("credits", "ℹ️ Credits")]                # 3 cm: the tabs of FeedLab 1.1.0 (no septum there)
-TABS = dict(zip([k for k, _ in _TAB_LIST], st.tabs([lab for _, lab in _TAB_LIST])))
+TABS = dict(zip([k for k, _ in _TAB_LIST], st.tabs([lab for _, lab in _TAB_LIST], key="main_tabs")))
+_goto_wizard_js()
+_coax_icon_css([k for k, _ in _TAB_LIST])
 
 
 def _tab(key):
@@ -1627,7 +1683,7 @@ with _tab("design"), contextlib.suppress(_Skip):
     geometry.OUTER_PROFILE.update(mode=S.get("outer_mode", "wall"), fillet=float(S.get("outer_fillet") or 0.0))
     geo = current_geometry()
     if getattr(geo, "coax", None) is not None:
-        st.caption(i18n.tr("Connettore, sonde e fori dell'ingresso coassiale si scelgono nella scheda 🔌 Ingresso coassiale."))
+        st.caption(i18n.tr("Connettore, sonde e fori dell'ingresso coassiale si scelgono nella scheda Ingresso coassiale."))
     elif _X_WR and not isinstance(geo, geometry.RectHornGeometry):
         st.caption(i18n.tr("I fori della base del feed e della piastrina si scelgono nella scheda 🔩 Montaggio feed + piastrina."))
     c1, c2 = st.columns([1, 2])
@@ -1972,7 +2028,7 @@ with _tab("drawing"), contextlib.suppress(_Skip):
     elif getattr(geo, "coax_holes", None):
         _c = geo.coax
         st.success(_T("Fori del connettore {c} nella guida d'ingresso ({n} × foro centrale + 4 di fissaggio): nel PDF "
-                      "(foglio dei fori), nello STEP e nell'STL. Si scelgono nella scheda 🔌 Ingresso coassiale.",
+                      "(foglio dei fori), nello STEP e nell'STL. Si scelgono nella scheda Ingresso coassiale.",
                       c=_c.connector, n=len(geo.coax_holes)))
     fname = _filenames.pick(st, base.name, "feed")
     c1, c2, c3, c4 = st.columns(4, vertical_alignment="bottom")
@@ -2273,7 +2329,7 @@ with _tab("lab"), contextlib.suppress(_Skip):
             if _ts.get("iso"):
                 _extra.append(_T("rumore della seconda sonda attraverso l'isolamento: +{k:.1f} K", k=_ts["iso"]))
             if _extra:
-                st.caption(" · ".join(_extra) + " · " + i18n.tr("(si impostano nelle schede Parabola e 🔌 Ingresso coassiale)"))
+                st.caption(" · ".join(_extra) + " · " + i18n.tr("(si impostano nelle schede Parabola e Ingresso coassiale)"))
         m[0].metric("Δ S/N", f"{snr:+.2f} dB", help="TX: ΔG · RX: Δ(G/T) · EME: ΔG+Δ(G/T)")
         met(m[1], "Efficienza", 100 * cur.eta, 100 * base.eta, "{:.1f}", "%")
         met(m[2], "Guadagno", cur.gain_dbi, base.gain_dbi, "{:.2f}", "dBi")
@@ -3522,7 +3578,9 @@ with _tab("coax"), contextlib.suppress(_Skip):
     if _X_WR:
         raise _Skip
     _need()
-    st.header("🔌 Ingresso coassiale")
+    st.markdown(f'<h2 class="fl-coax-h"><img src="{SMA_ICON}" alt="" '
+                f'style="height:1em;vertical-align:-0.12em;margin-right:.35em">{i18n.tr("Ingresso coassiale")}</h2>',
+                unsafe_allow_html=True)
     from feedlab import probe as _probe
     geo = current_geometry()
     st.caption("Il feed si alimenta con una sonda coassiale: un connettore N o SMA avvitato sulla parete della guida "

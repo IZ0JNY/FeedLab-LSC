@@ -13,7 +13,7 @@ Large W2IMU, Skobelev, Pickett-Potter, Axial Corrugated CT1DMK/OE2IGL, Dual-Flar
 solo a questa frequenza. Il programma diventa FeedLab 1.1.0: l'uscita del feed è in guida **WR-90 o WR-75** (niente SMA), e tornano le schede
 **🔩 Montaggio feed + piastrina** e **🔲 Piastrina WR** (piastrina λ/4 di adattamento, viti e fori), le opzioni di
 lavorazione CNC dell'esterno, i disegni e gli STEP della piastrina, la stima del prezzo CNC e le officine CNC online,
-come in FeedLab 1.1.0; spariscono le schede 🔌 Ingresso coassiale e 🌀 Feed septum. Niente bande da 24 GHz in su: per
+come in FeedLab 1.1.0; spariscono le schede Ingresso coassiale e 🌀 Feed septum. Niente bande da 24 GHz in su: per
 quelle c'è FeedLab.
 
 Differenze da FeedLab, su 23–6 cm:
@@ -94,7 +94,7 @@ Si apre nel browser (Windows, Linux, macOS). Schede:
 | 🌐 Lobo 3D | Diagramma di irradiazione 3D del feed |
 | 🧊 Modello 3D | Modello del feed con sezione |
 | 📄 Disegno & STEP | Disegno meccanico **PDF** (sezione quotata, tabella, cartiglio, tolleranze, foglio della foratura del connettore), **.stp** e **.stl** |
-| 🔌 Ingresso coassiale | Connettore **N o SMA**, una sonda o due a 90°: posizione dal fondo (λg/4, 3λg/4), lunghezza e Ø della sonda, guida d'ingresso minima, **fori del connettore** (centrale per il PTFE e 4 di fissaggio, filettati o passanti), come si monta, connettori commerciali consigliati con i datasheet. I fori vanno nel modello 3D, nello STEP/STL e in un foglio del PDF |
+| Ingresso coassiale | Connettore **N o SMA**, una sonda o due a 90°: posizione dal fondo (λg/4, 3λg/4), lunghezza e Ø della sonda, guida d'ingresso minima, **fori del connettore** (centrale per il PTFE e 4 di fissaggio, filettati o passanti), come si monta, connettori commerciali consigliati con i datasheet. I fori vanno nel modello 3D, nello STEP/STL e in un foglio del PDF |
 | 🖥️ Full-wave openEMS | **Opzionale**: installazione guidata di openEMS, simulazioni FDTD in background (singola, convergenza, sweep) e **deep analysis** dei risultati. **⑤ Space mapping**: openEMS verifica pochi candidati e corregge il modello rapido, fino alla convergenza |
 | 🧪 Misure vs simulazione | Le misure fatte sul feed e in stazione sovrapposte alla simulazione: **S11** da file Touchstone (.s1p/.s2p) o CSV, con scarto e spostamento della risonanza; **diagramma di radiazione** misurato nei piani E e H (larghezza a −10 dB, asimmetria, livello al bordo, spillover × illuminazione); **Sun noise e Y cielo freddo / terreno** confrontati con η e T antenna attese. Guida pratica a ogni misura; i dati si salvano nel file di progetto |
 

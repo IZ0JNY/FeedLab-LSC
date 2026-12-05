@@ -66,7 +66,7 @@ La scheda mostra tutte le quote in mm, modificabili, con la **sezione assiale**,
 
 ![Progetto feed: quote del KB2SA a 1296 MHz e sezione assiale]({IMG}/s10_design.jpg)
 
-### 3.5 Il connettore (🔌 Ingresso coassiale)
+### 3.5 Il connettore (Ingresso coassiale)
 
 Il feed esce **sempre su connettore N o SMA**: una sonda (il pin del connettore con un tondino saldato) entra nella guida a **λg/4 dal fondo**. Scegli **connettore**, **1 sonda** (lineare) o **2 sonde a 90°** (doppia lineare, o circolare con ibrido 90°) e la **flangia** del connettore: due flange N commerciali con i codici veri, oppure **Altra** per scrivere le quote del tuo connettore (o caricare il datasheet in PDF o immagine). FeedLab dà la posizione e la lunghezza della sonda, i diametri dei fori, le viti e i passi di montaggio.
 
@@ -121,7 +121,7 @@ Esempio: **2320 MHz, parabola piena da 120 cm, f/D 0,6, polarizzazione lineare**
 | 🎛️ Laboratorio | varianti, Δ S/N, G/T, sensibilità, ottimizzazione, tolleranze (feed lisci) |
 | 📈 Simulazione & S11 | S11, modi, lobo E/H, efficienza vs f/D, HPBW, G/T (feed lisci) |
 | 🌐 Lobo 3D · 🧊 Modello 3D | lobo del feed in 3D, solido del feed con sezione a quarto |
-| 🔌 Ingresso coassiale | connettore N/SMA, sonde, fori, appoggio della flangia, supporti, cavo verso l'LNA |
+| Ingresso coassiale | connettore N/SMA, sonde, fori, appoggio della flangia, supporti, cavo verso l'LNA |
 | 📄 Disegno & STEP | PDF quotato, STEP, STL, parametri |
 | 🖥️ Full-wave openEMS | installazione, analisi, risultati, space mapping, **feed + parabola** con G/T vs elevazione |
 | 📦 Output di progetto | documenti, prezzo, officine, file di progetto, confronto progetti |
