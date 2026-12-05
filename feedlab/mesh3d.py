@@ -117,8 +117,9 @@ def _expanded(m: _Mesh, A, B, d, n=3):
     return dims, top
 
 
-def _perforated(m: _Mesh, A, B, n=3, rows=3):
-    t = max(0.5, min(1.5, 0.12 * A))           # thickness of the sheet: only for the picture
+def _perforated(m: _Mesh, A, B, t=None, n=3, rows=3):
+    show_t = t is not None
+    t = t if t else max(0.5, min(1.5, 0.12 * A))
     h = A / math.sqrt(3)                        # Voronoi cell of a 60° lattice: hexagon with flats facing ±x
     N = 36
     ang = np.linspace(0, 2 * math.pi, N, endpoint=False)
@@ -149,6 +150,9 @@ def _perforated(m: _Mesh, A, B, n=3, rows=3):
     yA = c0[1] - 0.62 * A
     dims = [("A", (c0[0], yA, top), (c1[0], yA, top), (0, -1, 0), [c0, c1]),
             ("B", (c1[0] - B / 2, c1[1], top), (c1[0] + B / 2, c1[1], top), (0, 1, 0))]
+    if show_t:                                  # t: on the wall of the right hole of the middle row, vertical
+        x = c1[0] + B / 2
+        dims.append(("t", (x, c1[1], 0.0), (x, c1[1], t), (1, 0, 0)))
     return dims, top
 
 
@@ -165,6 +169,8 @@ def _dim_lines(dims, top, scale):
         seg(p0, p1)
         u = (p1 - p0) / max(np.linalg.norm(p1 - p0), 1e-9)
         w = np.cross([0, 0, 1.0], u)
+        if np.linalg.norm(w) < 1e-6:              # vertical quote (sheet thickness): heads in the plane of `out`
+            w = out / max(np.linalg.norm(out), 1e-9)
         L = np.linalg.norm(p1 - p0)
         hl = 0.035 * scale
         if L > 3 * hl:                            # arrow heads inside, pointing out to the ends
@@ -180,13 +186,14 @@ def _dim_lines(dims, top, scale):
             for (cx, cy), p in zip(item[4], (p0, p1)):
                 seg((cx, cy, top), p - out * 0.02 * scale)
         mid = (p0 + p1) / 2 + out * (0.07 if L > 3 * hl else 0.12) * scale
-        notes.append(dict(x=mid[0], y=mid[1], z=top, text=f"<b>{lab}</b>", showarrow=False,
+        notes.append(dict(x=mid[0], y=mid[1], z=max(top, mid[2]), text=f"<b>{lab}</b>", showarrow=False,
                           font=dict(size=17, color=DIM), bgcolor="rgba(255,255,255,0.85)"))
     tr = go.Scatter3d(x=xs, y=ys, z=zs, mode="lines", line=dict(color=DIM, width=4), hoverinfo="skip")
     return tr, notes
 
 
-def figure(kind: str, A: float, B: float | None = None, d: float | None = None, height: int = 320, fill: float = 1.6) -> go.Figure:
+def figure(kind: str, A: float, B: float | None = None, d: float | None = None, height: int = 320, fill: float = 1.6,
+           t: float | None = None) -> go.Figure:
     """A piece of mesh of `kind` (square, hex, expanded, perforated: see reflector.MESH_KINDS) with its quotes."""
     m = _Mesh()
     if kind == "square":
@@ -196,7 +203,7 @@ def figure(kind: str, A: float, B: float | None = None, d: float | None = None, 
     elif kind == "expanded":
         dims, top = _expanded(m, A, B, d)
     elif kind == "perforated":
-        dims, top = _perforated(m, A, B)
+        dims, top = _perforated(m, A, B, t)
     else:
         raise ValueError(kind)
     v = np.asarray(m.v)

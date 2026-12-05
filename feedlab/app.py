@@ -1145,7 +1145,7 @@ def _seed_dish_widgets(d: dict, f: float):
     S["dish_mesh_kind"] = mk
     keys = {"square": {"A": "mesh", "d": "wire"}, "hex": {"A": "mk_hex_A", "d": "mk_hex_d"},
             "expanded": {"A": "mk_exp_A", "B": "mk_exp_B", "d": "mk_exp_d"},
-            "perforated": {"A": "mk_perf_A", "B": "mk_perf_B"}}.get(mk, {})
+            "perforated": {"A": "mk_perf_A", "B": "mk_perf_B", "t": "mk_perf_t"}}.get(mk, {})
     for letter, name in keys.items():
         if md.get(letter) is not None:
             S[f"dish_{name}_{bt}"] = float(md[letter])
@@ -1253,18 +1253,31 @@ def _mesh_inputs(_dn, _dd):
         if B >= A:
             st.warning(i18n.tr("Il foro B deve essere più piccolo del passo A."))
             B = 0.9 * A
-    g, wd = reflector.mesh_equivalent(kind, A, B, d)
+    t = None
+    if kind == "perforated":
+        t = _dn("t · spessore della lamiera (mm)", 0.1, 10.0, 1.0, 0.1, name="mk_perf_t",
+                help="lo spessore conta: ogni foro è una piccola guida d'onda sotto il taglio, che attenua 32 dB "
+                     "per ogni diametro di lunghezza (Otoshi 1972)")
+    g, wd = reflector.mesh_equivalent(kind, A, B, d, t)
     with st.container(border=True):
-        st.plotly_chart(_mesh3d.figure(kind, A, B, d, height=280), width="stretch",
+        st.plotly_chart(_mesh3d.figure(kind, A, B, d, height=280, t=t), width="stretch",
                         config={"displaylogo": False}, key=f"mesh3d_{kind}")
         if kind == "square":
             st.caption(_T("Le lettere sono quelle dei campi. Foro libero A − d = {o:.2f} mm. Perdita e fuga con la "
                           "formula di Otoshi (rete quadrata).", o=A - d))
+        elif kind == "perforated":
+            T23 = reflector.perforated_transmission_db(A, B, t, wavelength_mm(S.f_ghz or 1.296))
+            st.caption(_T("Le lettere sono quelle dei campi. Perdita e fuga con la formula di Otoshi per la lamiera "
+                          "forata (IEEE MTT 1972): qui {T:.1f} dB di attenuazione attraverso la lamiera.", T=T23))
+            if T23 < 20:
+                st.warning(i18n.tr("Sotto 20 dB di attenuazione la formula della lamiera forata non è più affidabile "
+                                   "(Otoshi l'ha verificata oltre 20 dB): fori troppo grandi per questa banda."))
         else:
-            st.caption(_T("Le lettere sono quelle dei campi. La formula di Otoshi è per la rete quadrata: qui si usa "
-                          "una rete quadrata equivalente, passo {g:.2f} mm e filo {w:.2f} mm, scelta per eccesso "
-                          "(la fuga vera è uguale o minore).", g=g, w=wd))
-    dims = {"A": float(A), **({"B": float(B)} if B is not None else {}), **({"d": float(d)} if d is not None else {})}
+            st.caption(_T("Le lettere sono quelle dei campi. Per questa rete non c'è una formula pubblicata: si usa la "
+                          "formula di Otoshi su una rete quadrata equivalente, passo {g:.2f} mm e filo {w:.2f} mm, "
+                          "scelta per eccesso (la fuga vera è uguale o minore).", g=g, w=wd))
+    dims = {"A": float(A), **({"B": float(B)} if B is not None else {}), **({"d": float(d)} if d is not None else {}),
+            **({"t": float(t)} if t is not None else {})}
     return kind, dims, g, wd
 
 
