@@ -59,7 +59,11 @@ OK1DFC_STEPS = [((370.4 - 222.5) / _LAM_DFC, 1.0),
                 ((138.2 - 78.2) / _LAM_DFC, 41.2 / 144.9),
                 (78.2 / _LAM_DFC, 18.5 / 144.9)]
 OK1DFC_FRONT = 231.0 / _LAM_DFC
-OK1DFC_PROBE = (43.0 / _LAM_DFC, 44.0 / _LAM_DFC)       # (distance from the back, length), λ
+# probe (distance from the back, length) in λ: sheet 43 / 44 mm; openEMS optimisation of the probe alone
+# (fdtd/results/septum_ok1dfc_probe_best.json, 30 cells/λ, ±2.5 %): 41.8 / 42.5 mm → S11 −21.4 dB worst in band
+# (sheet −15.8 dB), isolation and AR unchanged
+OK1DFC_PROBE_SHEET = (43.0 / _LAM_DFC, 44.0 / _LAM_DFC)
+OK1DFC_PROBE = (0.1807, 0.1836)
 
 # --- OM6AA round guide: Ø 0.8 λ (184 mm at 1296 MHz, 100 mm at 2363 MHz), 5 steps. Steps and probe: FeedLab's
 # optimisation with openEMS (fdtd/optimize_septum.py, see RISULTATI_septum.md); heights as a fraction of Ø.
