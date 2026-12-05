@@ -3,7 +3,7 @@
 """FeedLab LSC: a STEP model (feed + prime-focus dish, e.g. exported from CST) turned into an openEMS model as it is.
 
 Asked by Bill KB2SA (5/12/2026): simulate his exact CST model (KB2SA_1p9m.stp) instead of FeedLab's own drawing.
-The STEP solids are read with gmsh (OpenCASCADE) and each one becomes CSXCAD primitives, with no change of shape:
+The STEP solids are read with CadQuery (OpenCASCADE, already used by FeedLab for its STEP files) and each one becomes CSXCAD primitives, with no change of shape:
 
 * box (six axis-aligned planes)                 -> AddBox
 * round rod / tube along x, y or z              -> AddCylinder / AddCylindricalShell
@@ -45,38 +45,42 @@ def step_names(path: str | Path) -> list[str]:
     return [n.split("|")[-1] for n in re.findall(r"ADVANCED_BREP_SHAPE_REPRESENTATION\('([^']*)'", txt)]
 
 
-class _Gmsh:
-    def __init__(self, path):
-        import gmsh
-        self.g = gmsh
-        if not gmsh.isInitialized():
-            gmsh.initialize()
-        gmsh.option.setNumber("General.Terminal", 0)
-        gmsh.clear()
-        gmsh.model.occ.importShapes(str(path))
-        gmsh.model.occ.synchronize()
-
-    def close(self):
-        self.g.clear()
-
-
-def _faces(g, vol):
-    out = []
-    _, surfs = g.model.getAdjacencies(3, vol)
-    for s in surfs:
-        bb = np.array(g.model.getBoundingBox(2, s)).reshape(2, 3)
-        out.append({"tag": int(s), "type": g.model.getType(2, s), "lo": bb[0], "hi": bb[1]})
+def step_materials(path: str | Path) -> dict:
+    """Solid name -> material layer (CST writes PRESENTATION_LAYER_ASSIGNMENT('PEC'|'Air'|..., (#solids)))."""
+    txt = Path(path).read_text(errors="replace")
+    ids = {m.group(1): m.group(2).split("|")[-1]
+           for m in re.finditer(r"#(\d+)=MANIFOLD_SOLID_BREP\('([^']*)'", txt)}
+    out = {}
+    for m in re.finditer(r"PRESENTATION_LAYER_ASSIGNMENT\('([^']*)','[^']*',\(([^)]*)\)\)", txt):
+        for ref in re.findall(r"#(\d+)", m.group(2)):
+            if ref in ids:
+                out[ids[ref]] = m.group(1)
     return out
 
 
-def _curve_pts(g, c):
-    lo, hi = g.model.getParametrizationBounds(1, c)
-    n = 2 if g.model.getType(1, c) == "Line" else 121
-    return np.array(g.model.getValue(1, c, list(np.linspace(lo[0], hi[0], n)))).reshape(-1, 3)
+_TYPES = {"PLANE": "Plane", "CYLINDER": "Cylinder", "REVOLUTION": "Surface of Revolution"}
 
 
-def _rings(g, curves, tol=0.2):
-    segs = [_curve_pts(g, c) for c in curves]
+def _faces(solid):
+    out = []
+    for f in solid.Faces():
+        bb = f.BoundingBox()
+        out.append({"face": f, "type": _TYPES.get(f.geomType(), f.geomType()),
+                    "lo": np.array([bb.xmin, bb.ymin, bb.zmin]), "hi": np.array([bb.xmax, bb.ymax, bb.zmax])})
+    return out
+
+
+def _wire_pts(w, n=121):
+    pts = []
+    for e in w.Edges():
+        k = 2 if e.geomType() == "LINE" else n
+        q = [(v.x, v.y, v.z) for v in e.positions(list(np.linspace(0.0, 1.0, k)))]
+        pts.append(np.array(q))
+    return pts
+
+
+def _rings(segs, tol=0.2):
+    segs = list(segs)
     out = []
     while segs:
         ring = list(segs.pop(0))
@@ -101,16 +105,17 @@ def _plane_ax(axis):
     return [(1, 2), (2, 0), (0, 1)][axis]
 
 
-def _surface_poly(g, surfs, axis):
-    """shapely geometry of planar surfaces normal to ``axis`` (holes by even-odd nesting of the boundary rings)."""
+def _surface_poly(faces, axis):
+    """shapely geometry of planar faces normal to ``axis`` (outer wire minus inner wires)."""
     from shapely.geometry import Polygon
     from shapely.ops import unary_union
     a, b = _plane_ax(axis)
     parts = []
-    for s in surfs:
-        _, cur = g.model.getAdjacencies(2, s)
-        ps = sorted((Polygon(r[:, [a, b]]).buffer(0) for r in _rings(g, list(cur)) if len(r) >= 3),
-                    key=lambda p: -p.area)
+    for f in faces:
+        rings = []
+        for w in [f.outerWire()] + list(f.innerWires()):
+            rings += [r for r in _rings(_wire_pts(w)) if len(r) >= 3]
+        ps = sorted((Polygon(r[:, [a, b]]).buffer(0) for r in rings), key=lambda p: -p.area)
         geo = None
         for p in ps:
             geo = p if geo is None else geo.symmetric_difference(p)
@@ -119,34 +124,29 @@ def _surface_poly(g, surfs, axis):
     return unary_union(parts) if parts else None
 
 
-def _section(g, vol, axis, c):
-    """Exact cross-section of solid ``vol`` by the plane coordinate[axis] = c (shapely geometry or None)."""
-    occ = g.model.occ
-    lo, hi = np.array(g.model.getBoundingBox(3, vol)).reshape(2, 3)
-    a, b = _plane_ax(axis)
+def _section(solid, axis, c):
+    """Exact cross-section of ``solid`` by the plane coordinate[axis] = c (shapely geometry or None)."""
+    import cadquery as cq
     if axis != 2:
         return None
-    cp = occ.copy([(3, vol)])
-    r = occ.addRectangle(lo[0] - 5, lo[1] - 5, c, hi[0] - lo[0] + 10, hi[1] - lo[1] + 10)
-    out, _ = occ.intersect(cp, [(2, r)], removeObject=True, removeTool=True)
-    occ.synchronize()
-    surfs = [t for d, t in out if d == 2]
-    geo = _surface_poly(g, surfs, axis) if surfs else None
-    if out:
-        occ.remove(out, recursive=True)
-        occ.synchronize()
-    return geo
+    bb = solid.BoundingBox()
+    size = 2 * max(abs(bb.xmin), abs(bb.xmax), abs(bb.ymin), abs(bb.ymax)) + 20
+    sec = solid.intersect(cq.Face.makePlane(size, size, basePnt=(0, 0, c), dir=(0, 0, 1)))
+    faces = [f for f in sec.Faces()]
+    return _surface_poly(faces, axis) if faces else None
 
 
-def _cyl_radius(g, face, axis, center):
+def _face_pts(face, nu, nv):
+    """Points of a face on a grid of its own (u, v) parameters."""
+    u0, u1, v0, v1 = face._uvBounds()
+    return np.array([[q.x, q.y, q.z] for q in (face.positionAt(u, v)
+                                                for u in np.linspace(u0, u1, nu) for v in np.linspace(v0, v1, nv))])
+
+
+def _cyl_radius(face, axis, center):
     """Radius of a cylindrical face around ``center`` (the solid's axis), from points of the surface."""
-    lo, hi = g.model.getParametrizationBounds(2, face)
-    uv = []
-    for u in np.linspace(lo[0], hi[0], 5):
-        for v in np.linspace(lo[1], hi[1], 3):
-            uv += [u, v]
-    p = np.array(g.model.getValue(2, face, uv)).reshape(-1, 3)
     a, b = [k for k in range(3) if k != axis]
+    p = _face_pts(face, 5, 3)
     r = np.hypot(p[:, a] - center[0], p[:, b] - center[1])
     return float(np.median(r)), float(r.max() - r.min())
 
@@ -217,20 +217,22 @@ def import_step(path: str | Path, f0_ghz: float, f_hi_ghz: float | None = None, 
     lam_min = 299.792458 / f_hi
     res, res_air = lam_min / cells_per_lambda, lam_min / air_cells_per_lambda
     dmin = 0.5 * res
+    import cadquery as cq
     names = step_names(path)
-    G = _Gmsh(path)
-    g = G.g
-    vols = [t for _, t in g.model.getEntities(3)]
-    parts, prims, report, ports_raw = [], [], [], []
+    mats = step_materials(path)
+    solids = cq.importers.importStep(str(path)).solids().vals()
+    parts, prims, report = [], [], []
     key = {0: [], 1: [], 2: []}
     dish = None
-    rims = []
-    for i, v in enumerate(vols):
-        label = g.model.getEntityName(3, v) or ""
-        name = names[i] if i < len(names) else f"solid{v}"
-        mat = "air" if re.search(r"\bAir\b", label) else "metal"
-        lo, hi = np.array(g.model.getBoundingBox(3, v)).reshape(2, 3)
-        faces = _faces(g, v)
+    for i, v in enumerate(solids):
+        name = (names[i] if i < len(names) else "") or f"solid{i + 1}"
+        layer = mats.get(name, "PEC")
+        mat = "air" if re.fullmatch(r"(?i)air|vacuum", layer.strip()) else "metal"
+        if mat == "metal" and not re.search(r"(?i)pec|copper|alu|brass|steel|metal|silver|gold", layer):
+            report.append((name, f"material «{layer}» treated as PEC"))
+        bb = v.BoundingBox()
+        lo, hi = np.array([bb.xmin, bb.ymin, bb.zmin]), np.array([bb.xmax, bb.ymax, bb.zmax])
+        faces = _faces(v)
         parts.append({"name": name, "mat": mat, "lo": lo, "hi": hi, "faces": faces, "vol": v})
     for P in parts:
         name, lo, hi, faces, v = P["name"], P["lo"], P["hi"], P["faces"], P["vol"]
@@ -238,27 +240,22 @@ def import_step(path: str | Path, f0_ghz: float, f_hi_ghz: float | None = None, 
             report.append((name, "air (vacuum): skipped"))
             continue
         types = {f["type"] for f in faces}
-        ext = hi - lo
         # paraboloid reflector: surfaces of revolution about z
         if "Surface of Revolution" in types:
             rev = [f for f in faces if f["type"] == "Surface of Revolution"]
-            pts = []
-            for f in rev:
-                ulo, uhi = g.model.getParametrizationBounds(2, f["tag"])
-                uv = []
-                for a in np.linspace(ulo[0], uhi[0], 3):
-                    for b in np.linspace(ulo[1], uhi[1], 41):
-                        uv += [a, b]
-                pts.append(np.array(g.model.getValue(2, f["tag"], uv)).reshape(-1, 3))
-            p = np.vstack(pts)
-            r2 = p[:, 0] ** 2 + p[:, 1] ** 2
-            A = np.vstack([np.ones_like(r2), r2]).T
-            (z_v, k), *_ = np.linalg.lstsq(A, p[:, 2], rcond=None)
-            err = float(np.abs(A @ [z_v, k] - p[:, 2]).max())
-            if err > 0.05:
-                raise ValueError(f"{name}: surface of revolution that is not a paraboloid (error {err:.2f} mm)")
+            fits = []
+            for f in rev:                          # each surface by itself (front and back are two paraboloids)
+                p = _face_pts(f["face"], 41, 41)
+                r2 = p[:, 0] ** 2 + p[:, 1] ** 2
+                A = np.vstack([np.ones_like(r2), r2]).T
+                (z_v, k), *_ = np.linalg.lstsq(A, p[:, 2], rcond=None)
+                err = float(np.abs(A @ [z_v, k] - p[:, 2]).max())
+                if err > 0.05 or abs(k) < 1e-9:
+                    raise ValueError(f"{name}: surface of revolution that is not a paraboloid (error {err:.2f} mm)")
+                fits.append((float(z_v), float(k), err, float(np.sqrt(r2.max()))))
+            # the reflecting surface faces the focus: the highest vertex when the dish opens to +z
+            z_v, k, err, R = max(fits, key=lambda t: t[0] * (1 if t[1] > 0 else -1))
             F = 1.0 / (4.0 * abs(k))
-            R = float(np.sqrt(r2.max()))
             dish = {"name": name, "D": 2 * R, "f": F, "z_vertex": float(z_v), "opens": 1 if k > 0 else -1}
             report.append((name, f"paraboloid D {2 * R:.1f} mm, f {F:.2f} mm (f/D {F / (2 * R):.4f}), "
                                  f"vertex z {z_v:.2f} mm, max error {err:.3f} mm"))
@@ -284,7 +281,7 @@ def import_step(path: str | Path, f0_ghz: float, f_hi_ghz: float | None = None, 
                         key[kk].append(float(f["lo"][kk]))
             key[axis] += [float(lo[axis]), float(hi[axis])]
             if cyl and not planes:
-                radii = sorted({round(_cyl_radius(g, f["tag"], axis, c2)[0], 3) for f in cyl})
+                radii = sorted({round(_cyl_radius(f["face"], axis, c2)[0], 3) for f in cyl})
                 st, sp = [0.0] * 3, [0.0] * 3
                 st[axis], sp[axis] = float(lo[axis]), float(hi[axis])
                 st[a] = sp[a] = float(c2[0])
@@ -313,11 +310,8 @@ def import_step(path: str | Path, f0_ghz: float, f_hi_ghz: float | None = None, 
                     key[kk] += [float(lo[kk]), float(hi[kk])]
                 report.append((name, "box %s..%s" % (np.round(lo, 2).tolist(), np.round(hi, 2).tolist())))
                 continue
-            cap = [f["tag"] for f in caps if abs(f["lo"][axis] - lo[axis]) < 0.01]
-            geo = _surface_poly(g, cap, axis)
-            if cyl:                                # round edges of the prism: lines at their centre ± r
-                for f in cyl:
-                    pass
+            cap = [f["face"] for f in caps if abs(f["lo"][axis] - lo[axis]) < 0.01]
+            geo = _surface_poly(cap, axis)
             for p in _holefree(geo):
                 prims.append({"kind": "poly", "axis": axis, "lo": float(lo[axis]), "hi": float(hi[axis]),
                               "pts": _poly_pts(p), "name": name})
@@ -339,7 +333,7 @@ def import_step(path: str | Path, f0_ghz: float, f_hi_ghz: float | None = None, 
         bounds.append(zs[-1])
         slabs = []
         for z0, z1 in zip(bounds[:-1], bounds[1:]):
-            geo = _section(g, v, 2, 0.5 * (z0 + z1))
+            geo = _section(v, 2, 0.5 * (z0 + z1))
             if geo is None or geo.is_empty:
                 continue
             if slabs and abs(slabs[-1][1] - z0) < 1e-6 and slabs[-1][2].symmetric_difference(geo).area < 1e-3 * geo.area:
@@ -360,7 +354,6 @@ def import_step(path: str | Path, f0_ghz: float, f_hi_ghz: float | None = None, 
                 n_poly += 1
         report.append((name, f"general solid: {len(slabs)} slabs along z of its exact sections ({n_poly} polygons)"
                              + (f", curved walls thickened outward by up to {thick:.2f} mm" if thick else "")))
-    G.close()
 
     # coaxial ports: a tube with rods inside on its axis, flush at its outer end
     tubes = [p for p in prims if p["kind"] == "shell"]
@@ -686,3 +679,78 @@ _BUILD = r'''def build(sim_path):
     return dict(FDTD=FDTD, CSX=CSX, port=port, nf2ff=nf2ff, unit=unit, info=info, Z_AP=G["z_aperture"],
                 loads=loads, Z_REF=float(DSH["z_focus"]))
 '''
+
+
+def create_jobs(G: dict, cfg: DeepConfig, label: str = "", ports=(1, 2), project: dict | None = None) -> list:
+    """One job per port in FeedLab's openEMS work folder (the tab «Full-wave openEMS» follows and opens them)."""
+    import dataclasses
+    import time
+    from . import openems_local
+    out = []
+    base = Path(G["source"]).stem
+    for port in ports:
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        name = openems_local._slug(f"{stamp}_step_{base}_{G['f0_ghz']:g}GHz_p{port}_{label}")
+        jd = openems_local.work_dir() / name
+        i = 1
+        while jd.exists():
+            jd = openems_local.work_dir() / f"{name}_{i}"
+            i += 1
+        c = dataclasses.replace(cfg, excite_port=int(port), label=f"{label or base} porta {port}",
+                                openems_root=openems_local.find_install().root or "")
+        script = make_script(G, jd, c, name=f"sim_step_{openems_local._slug(base)}.py")
+        meta = {"label": c.label, "study": "step", "kind": "step_import", "f_ghz": G["f0_ghz"],
+                "created": time.time(), "script": script.name, "cells_per_lambda": c.cells_per_lambda,
+                "params": {"source": G["source"], "port": port}, "project": project or {}}
+        (jd / "job.json").write_text(json.dumps(meta, indent=1, default=str))
+        out.append(jd)
+    return out
+
+
+def scripts_zip(G: dict, cfg: DeepConfig) -> bytes:
+    """Both ports' scripts + a runner for another PC (python run_both.py)."""
+    import dataclasses
+    import io
+    import tempfile
+    import zipfile
+    buf = io.BytesIO()
+    nm = "sim_step.py"
+    with tempfile.TemporaryDirectory() as td, zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for k in range(1, len(G["ports"]) + 1):
+            d = Path(td) / f"porta{k}"
+            p = make_script(G, d, dataclasses.replace(cfg, excite_port=k), name=nm)
+            z.write(p, f"porta{k}/{nm}")
+            z.write(d / "feed.json", f"porta{k}/feed.json")
+        z.writestr("run_both.py", _RUN_ALL.replace("@@NAME@@", nm).replace("@@N@@", str(len(G["ports"]))))
+        z.writestr("LEGGIMI.txt", _README.format(src=G["source"], f=G["f0_ghz"] * 1000, cells=cfg.cells_per_lambda,
+                                                 air=cfg.air_cells_per_lambda, n=len(G["ports"]),
+                                                 parts="\n".join(f"  {a}: {b}" for a, b in G["report"])))
+    return buf.getvalue()
+
+
+def report_rows(G: dict) -> list[dict]:
+    return [{"Solido": a, "Nel modello openEMS": b} for a, b in G["report"]]
+
+
+_RUN_ALL = r'''# Runs the imported STEP model once per port (port k fed, the others on 50 ohm). python -u run_both.py
+import os, subprocess, sys
+here = os.path.dirname(os.path.abspath(__file__))
+for k in range(1, @@N@@ + 1):
+    d = "porta%d" % k
+    print("==", d, flush=True)
+    subprocess.run([sys.executable, "-u", "@@NAME@@"], cwd=os.path.join(here, d), check=True)
+print("done: porta*/results.json -> FeedLab LSC, tab Full-wave openEMS, Risultati", flush=True)
+'''
+
+_README = """FeedLab LSC - modello STEP {src} importato in openEMS, {f:.1f} MHz
+Mesh: {cells} celle/lambda nel feed, {air} in aria. Porte coassiali: {n} (una simulazione per porta).
+
+Solidi dello STEP e come sono nel modello:
+{parts}
+
+Avvio:      python -u run_both.py        (oppure python -u sim_step.py in ogni cartella)
+Anteprima:  python sim_step.py --preview   (modello in AppCSXCAD, senza simulare)
+Risultati:  results.json in ogni cartella: caricali in FeedLab LSC, scheda «Full-wave openEMS», «Risultati»
+            (guadagno, S11, S12, rapporto assiale, G/T vs elevazione con ANTC).
+Serve openEMS >= 0.0.36 con i binding Python (numpy, h5py).
+"""

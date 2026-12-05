@@ -27,7 +27,7 @@ def run(geo, port=1, cells=100, air=16, end=35.0):
     name = Path(geo).stem
     cfg = oS.default_config(G, cells_per_lambda=int(cells), air_cells_per_lambda=int(air), end_db=float(end),
                             excite_port=int(port))
-    tag = f"{name}_{int(cells)}cpl_p{int(port)}"
+    tag = f"{name}_{int(cells)}cpl_a{int(air)}_e{float(end):g}_p{int(port)}"
     d = HERE / "runs" / tag
     d.mkdir(parents=True, exist_ok=True)
     s = oS.make_script(G, d, cfg, name="sim.py")
