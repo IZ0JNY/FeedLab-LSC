@@ -1,1 +1,1 @@
-verify_septum.py feed ok1dfc 1.296 100 1
+verify_septum.py feed w1ghz 1.296 100 1
