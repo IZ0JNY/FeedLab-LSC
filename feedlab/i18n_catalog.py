@@ -6,6 +6,19 @@ contain numbers). Longer phrases win over shorter ones, so a sentence and its wo
 """
 
 ENTRIES = [
+    ('costruzione del septum feed: sonde, taratura e tolleranze', 'building the septum feed: probes, tuning and tolerances'),
+    ('analisi del septum OK1DFC: isolamento, polarizzazione incrociata, efficienza in funzione di f/D',
+     'analysis of the OK1DFC septum: isolation, cross-polarisation, efficiency versus f/D'),
+    ('origine della tromba diagonale', 'origin of the diagonal horn'),
+    ('feed in guida diagonale a 23 cm', 'diagonal waveguide feed for 23 cm'),
+    ('feed a polarizzazione circolare per 1296 MHz', 'circularly polarised feed for 1296 MHz'),
+    ('origine del polarizzatore a setto', 'origin of the septum polariser'),
+    ('polarizzatore a setto: principio di funzionamento', 'septum polariser: operating principle'),
+    ('septum a gradini in guida quadrata, base del progetto OK1DFC', 'stepped septum in square guide, basis of the OK1DFC design'),
+    ('progetto delle parabole a microonde e illuminazione dal feed', 'microwave dish design and feed illumination'),
+    ('feed a dipolo e riflettore per parabole profonde', 'dipole-and-reflector feeds for deep dishes'),
+    ('scelta del feed ottimo per la parabola, feed VE4MA', 'choosing the optimum dish feed, VE4MA feed'),
+    ('polarizzatore a setto in guida circolare', 'septum polariser in circular guide'),
     ('{n} viti {std} {s} × {l} mm, inox A2', '{n} {std} {s} × {l} mm socket head cap screws, stainless A2'),
     ('{n} dadi {std} {s}, inox A2', '{n} {std} {s} hex nuts, stainless A2'),
     ('Viteria: {v}', 'Screws: {v}'),

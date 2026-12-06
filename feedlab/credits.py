@@ -107,6 +107,32 @@ TECH_SOURCES = [
     ("Paul W1GHZ, OK1DFC", "*Septum Polarizers and Feeds* (Microwave Update 2003)",
      "polarizzatore a setto per la polarizzazione circolare: septum a gradini, tromba quadrata 0,635λ per f/D 0,35–0,4, "
      "flare quadrati e ottagonali per f/D 0,5–0,85, guida circolare 0,71λ", "http://www.w1ghz.org/antbook/conf/SEPTUM.pdf"),
+    # bibliography of «Septum Polarizers and Feeds» (W1GHZ, MUD 2003)
+    ("Zdeněk Samek OK1DFC", "*Feed for Parabolic Dish with Circular Polarization*, 10th International EME Conference "
+     "(Prague 2002); *Information and practical hints for the construction of a septum feed*, DUBUS 1/2003, pp. 39-47",
+     "costruzione del septum feed: sonde, taratura e tolleranze", "https://www.qsl.net/ok1dfc"),
+    ("Paul W1GHZ", "*Analysis of the OK1DFC Septum Feed*, DUBUS 1/2003, pp. 22-38",
+     "analisi del septum OK1DFC: isolamento, polarizzazione incrociata, efficienza in funzione di f/D", ""),
+    ("A. W. Love", "*The Diagonal Horn Antenna*, Microwave Journal 3/1962, pp. 117-122 (Electromagnetic Horn Antennas, "
+     "IEEE 1976, pp. 189-194)", "origine della tromba diagonale", ""),
+    ("R. Miller N7ART", "*A 23cm Diagonal Waveguide Feed*, DUBUS 2/1997, pp. 5-14", "feed in guida diagonale a 23 cm", ""),
+    ("D. Turrin W2IMU", "*A Circularly Polarized Feed Antenna for 1296 mc/s*, Crawford Hill Technical Report #9 (1971); "
+     "Proceedings of Microwave Update '99 (ARRL 1999), pp. 487-491", "feed a polarizzazione circolare per 1296 MHz", ""),
+    ("D. Davis, O. J. Digiondomenico, J. A. Kempic", "*A new type of circularly polarized antenna element*, "
+     "IEEE G-AP International Symposium Digest, vol. 5, pp. 26-33 (1967)", "origine del polarizzatore a setto", ""),
+    ("H. Schrank", "*Antenna designer's notebook*, IEEE Antennas and Propagation Society Newsletter, vol. 25, "
+     "pp. 23-24 (1983)", "polarizzatore a setto: principio di funzionamento", ""),
+    ("Ming Hui Chen, G. N. Tsandoulas", "*A wide-band square-waveguide array polarizer*, IEEE Trans. Antennas and "
+     "Propagation, vol. 21, pp. 389-391 (1973)", "septum a gradini in guida quadrata, base del progetto OK1DFC",
+     "http://ok1dfc.com/EME/Technic/septum/Chen_Tsand.pdf"),
+    ("C. C. Cutler", "*Parabolic-Antenna Design for Microwaves*, Proceedings of the IRE, pp. 1284-1294 (1947)",
+     "progetto delle parabole a microonde e illuminazione dal feed", ""),
+    ("B. Larkin W7PUA", "*Dipole-Reflector Parabolic Dish Feeds for f/D of 0.2-0.4*, QEX 2/1996, pp. 3-11",
+     "feed a dipolo e riflettore per parabole profonde", ""),
+    ("B. W. Malowanchuk VE4MA", "*Selection of an Optimum Dish Feed*, Proceedings of the 23rd Conference of the Central "
+     "States VHF Society (ARRL 1989), pp. 35-43", "scelta del feed ottimo per la parabola, feed VE4MA", ""),
+    ("R. Behe, P. Brachat", "*Compact duplexer-polarizer with semicircular waveguide*, IEEE Trans. Antennas and "
+     "Propagation, vol. 39, pp. 1222-1224 (1991)", "polarizzatore a setto in guida circolare", ""),
     ("S57UUU", "*A simple circular polarizer for 10 GHz* (EME 2006)", "polarizzatore a lamina dielettrica a 10 GHz",
      "https://lea.hamradio.si/~s57uuu/emeconf/eme06.htm"),
     ("DL4MUP", "note sul septum feed e sul trasformatore a setto in guida rettangolare", "polarizzatore a setto",
