@@ -28,6 +28,7 @@ from __future__ import annotations
 import math
 from dataclasses import asdict, dataclass, field
 
+from . import probe as _probe
 from .probe import CONNECTORS, default_connector
 from .waveguide import wavelength_mm
 
@@ -120,6 +121,23 @@ class SeptumFeed:
     choke: Choke | None = None
     notes: list = field(default_factory=list)
     warnings: list = field(default_factory=list)
+    flange: str = ""              # flange variant of the connector (probe.FLANGES key or probe.CUSTOM), "" = default
+    custom: dict = field(default_factory=dict)   # the user's own flange (variant CUSTOM)
+    fix: str = "tap"              # fixing holes: "tap" (threaded wall) or "nut" (through holes + nuts inside)
+    seat: str = "shim"            # flange on a round tube: "shim", "saddle" (adapter), "flat" (spot face)
+
+    # ---------------------------------------------------------------- connector
+    @property
+    def con(self):
+        """The connector with the flange variant chosen (as the «Coaxial input» tab of the other feeds)."""
+        import dataclasses
+        fl = _probe.flange_of(self.connector, self.flange or None, self.custom)
+        base = CONNECTORS[self.connector]
+        own = self.custom if self.flange == _probe.CUSTOM else {}
+        return dataclasses.replace(base, flange=fl.flange, spacing=fl.spacing, fix_hole=fl.fix_hole,
+                                   tap_drill=fl.tap_drill, screw=fl.screw,
+                                   ptfe_diam=float(own.get("ptfe_diam") or base.ptfe_diam),
+                                   pin_diam=float(own.get("pin_diam") or base.pin_diam))
 
     # ---------------------------------------------------------------- derived sizes
     @property
@@ -151,7 +169,7 @@ class SeptumFeed:
     @property
     def gap(self) -> float:
         """Coaxial aperture in the wall bridged by the 50 Ω lumped port (PTFE annulus)."""
-        con = CONNECTORS[self.connector]
+        con = self.con
         return max(0.5 * (con.ptfe_diam - con.pin_diam), 0.5)
 
     @property
@@ -200,7 +218,8 @@ def _round(v: float, q: float = 0.1) -> float:
 
 def design(kind: str, f_ghz: float, connector: str | None = None, septum_t: float | None = None,
            wall: float | None = None, choke: bool | None = None, probe_len: float | None = None,
-           probe_z: float | None = None, opt: dict | None = None) -> SeptumFeed:
+           probe_z: float | None = None, opt: dict | None = None, flange: str | None = None,
+           custom: dict | None = None, fix: str = "tap", seat: str = "shim") -> SeptumFeed:
     """Septum feed `kind` (SEPTUM_TYPES) for f_ghz. The dimensions scale with λ; sheets and probe Ø are rounded to
     what can be bought. probe_len/probe_z override the starting values (trim them for minimum S11).
     opt (optimiser, fdtd/optimize_septum.py): steps [(L/λ, h/size)], front/λ, size/λ, probe (z/λ, len/λ)."""
@@ -250,7 +269,11 @@ def design(kind: str, f_ghz: float, connector: str | None = None, septum_t: floa
                       back_t=max(t_w, 2.0), connector=con,
                       probe_z=_round(probe_z if probe_z else pz * lam, q),
                       probe_len=_round(probe_len if probe_len else pl * lam, q),
-                      probe_diam=p_d, choke=ch, notes=notes, warnings=warns)
+                      probe_diam=p_d, choke=ch, notes=notes, warnings=warns,
+                      flange=flange if flange in (_probe.CUSTOM, *_probe.FLANGES[con]) else "",
+                      custom=dict(custom or {}) if flange == _probe.CUSTOM else {},
+                      fix=fix if fix in _probe.FIX_MODES else "tap",
+                      seat=seat if (seat in _probe.SEATS and shape == "round") else "shim")
     check(feed)
     return feed
 
@@ -258,7 +281,7 @@ def design(kind: str, f_ghz: float, connector: str | None = None, septum_t: floa
 def check(feed: SeptumFeed) -> list[str]:
     """Fills feed.warnings: things that make the feed not work or not buildable."""
     w = feed.warnings
-    con = CONNECTORS[feed.connector]
+    con = feed.con
     if feed.f_ghz > con.f_max_ghz:
         w.append(f"connettore {feed.connector} oltre la sua frequenza massima ({con.f_max_ghz:g} GHz)")
     if feed.f_ghz < 1.08 * feed.cutoff_ghz:
@@ -270,14 +293,44 @@ def check(feed: SeptumFeed) -> list[str]:
         w.append("la flangia del connettore sporge dietro la piastra di fondo: allontana la sonda dal fondo")
     if feed.probe_z + 0.5 * con.flange > feed.steps[0][0]:
         w.append("la flangia del connettore va oltre il tratto a tutta altezza del setto")
-    if feed.shape == "round":
+    if feed.shape == "round" and feed.seat == "shim":
         R, half = feed.half + feed.wall, 0.5 * con.flange
         gap = R - math.sqrt(max(R * R - half * half, 0.0))
         if gap > 0.3:                                # as in the «Coaxial input» tab: a note, not an error
             feed.notes.append(f"La flangia piana appoggia su un tubo Ø {2 * R:.0f} mm: agli angoli resta una luce di "
                               f"{gap:.2f} mm. Spiana una piccola sede, oppure metti sotto la flangia una piastrina "
                               "sagomata o un po' di stagno, così il connettore non si storce stringendo le viti.")
+    si = seat_info(feed)
+    if feed.seat == "flat" and si["wall_left"] < _probe.FLAT_MIN_WALL:
+        w.append(f"zona spianata: restano {si['wall_left']:.2f} mm di parete (minimo {_probe.FLAT_MIN_WALL:g} mm): "
+                 "usa l'adattatore a sella o una parete più spessa")
     return w
+
+
+def seat_info(feed: SeptumFeed) -> dict:
+    """Where the connector flange sits and the screws it needs (as probe.seat_info for the other feeds).
+    Square guide: flat wall, the flange sits on it. Round guide: shim, saddle adapter or spot face."""
+    con = feed.con
+    t = feed.wall
+    if feed.shape == "square":
+        R_out = feed.half + t
+        sg = {"R_out": R_out, "gap": 0.0, "flange_x": R_out, "wall_left": t, "saddle_centre": 0.0, "saddle_edge": 0.0}
+        inner = feed.half
+    else:
+        sg = _probe._seat(feed.half + t, con.flange, t, feed.seat)
+        b = 0.5 * con.spacing
+        inner = math.sqrt(max(feed.half ** 2 - b * b, 0.0))
+    d = _probe.SCREW_D.get(con.screw, 3.0)
+    grip = _probe.FLANGE_T.get(feed.connector, 2.0) + sg["flange_x"] - inner
+    need = grip + (0.8 * d + 1.0 if feed.fix == "nut" else 0.0)
+    sg["screw_len"] = next((L for L in _probe.SCREW_LENGTHS if L >= need), math.ceil(need))
+    sg["screw_need"] = need
+    return sg
+
+
+def hardware(feed: SeptumFeed) -> str:
+    """Screws (and nuts) of the two connectors, for the tab and the drawing."""
+    return _probe.hardware_text(feed.con.screw, seat_info(feed)["screw_len"], feed.fix, connectors=2)
 
 
 def probe_points(feed: SeptumFeed) -> list[dict]:
@@ -289,14 +342,15 @@ def probe_points(feed: SeptumFeed) -> list[dict]:
 
 def connector_holes(feed: SeptumFeed) -> list[dict]:
     """Holes of each connector in the wall, in the wall's own frame (u across, z along): centre hole = PTFE Ø,
-    4 fixing holes on the flange square (tap drill: the wall is usually too thin to tap, then clearance + nut)."""
-    con = CONNECTORS[feed.connector]
+    4 fixing holes on the flange square: tap drill (threaded wall) or clearance hole (screw + nut inside)."""
+    con = feed.con
+    fix_d = con.tap_drill if feed.fix == "tap" else _probe.clear_hole(con.screw)
     s = 0.5 * con.spacing
     out = []
     for p in probe_points(feed):
         out.append({"port": p["port"], "u": 0.0, "z": p["z"], "dia": con.ptfe_diam, "role": "centre"})
         for du, dz in ((s, s), (-s, s), (-s, -s), (s, -s)):
-            out.append({"port": p["port"], "u": du, "z": p["z"] + dz, "dia": con.fix_hole, "role": "fix"})
+            out.append({"port": p["port"], "u": du, "z": p["z"] + dz, "dia": fix_d, "role": "fix"})
     return out
 
 

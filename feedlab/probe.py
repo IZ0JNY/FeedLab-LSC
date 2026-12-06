@@ -120,6 +120,20 @@ FLANGE_T = {"N": 2.0, "SMA": 1.3}          # flange thickness of the panel jacks
 SCREW_LENGTHS = (4, 5, 6, 8, 10, 12, 14, 16, 20, 25, 30)
 
 
+def hardware_text(screw: str, length: float, fix: str, connectors: int = 1, tr=None) -> str:
+    """Screws and nuts to buy for the connectors (Ivan, 6/12/2026: «the model of screw»): 4 per connector,
+    socket head cap screws in stainless steel, hex nuts inside the guide when the holes are through holes."""
+    if tr is None:
+        from .i18n import tr
+    unc = "UNC" in screw
+    n = 4 * max(1, int(connectors))
+    txt = tr("{n} viti {std} {s} × {l} mm, inox A2").format(n=n, std="ASME B18.3" if unc else "ISO 4762", s=screw,
+                                                            l=f"{length:g}")
+    if fix == "nut":
+        txt += " + " + tr("{n} dadi {std} {s}, inox A2").format(n=n, std="ASME B18.2.2" if unc else "ISO 4032", s=screw)
+    return txt
+
+
 def clear_hole(screw: str, fl_hole: float | None = None) -> float:
     """Through hole in the guide wall for the screw (+ nut inside): ISO 273 medium; never smaller than needed."""
     return SCREW_DRILLS.get(screw, (3.4, 2.5))[0]

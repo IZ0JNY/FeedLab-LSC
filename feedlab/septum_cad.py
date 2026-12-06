@@ -100,7 +100,7 @@ def development_dxf(feed: SeptumFeed) -> str:
 
 
 # ------------------------------------------------------------------ 3D (CadQuery)
-def solid(feed: SeptumFeed, holes: bool = True):
+def solid(feed: SeptumFeed, holes: bool = True, probes: bool = True, septum_sheet: bool = True):
     """CadQuery Workplane with the whole feed: guide + back plate, septum, probes, choke (z = 0 at the inner face
     of the back plate)."""
     import cadquery as cq
@@ -111,6 +111,14 @@ def solid(feed: SeptumFeed, holes: bool = True):
     else:
         body = cq.Workplane("XY").workplane(offset=-tb).circle(H + t).extrude(L + tb)
         body = body.cut(cq.Workplane("XY").circle(H).extrude(L + 1))
+    if feed.shape == "round" and feed.seat == "flat":    # spot face under each connector flange
+        from .septum import seat_info
+        si, a = seat_info(feed), feed.con.flange
+        for p in probe_points(feed):
+            s_ = 1 if p["y"] > 0 else -1
+            y0 = si["flange_x"] if s_ > 0 else -(si["R_out"] + 1.0)
+            body = body.cut(cq.Workplane("XY").box(a, si["R_out"] + 1.0 - si["flange_x"], a, centered=(True, False, True))
+                            .translate((0, y0, p["z"])))
     if holes:
         for h in connector_holes(feed):
             y0 = feed.wall_y(0.0) if h["port"] == 1 else -feed.wall_y(0.0)
@@ -128,18 +136,93 @@ def solid(feed: SeptumFeed, holes: bool = True):
                  cq.Workplane("XY").workplane(offset=z_bot).circle(H)).extrude(c.depth + c.wall + 1)
         body = body.union(cup.cut(inner))
     # septum: the staircase extruded across its thickness, standing on the wall x = -H
-    out = [(u - H, z) for u, z in feed.septum_outline()]
-    sep = (cq.Workplane("XZ", origin=(0, 0.5 * feed.septum_t, 0)).polyline(out).close()
-           .extrude(feed.septum_t))
-    if feed.shape == "round":                       # trim the full-height part to the round wall
-        sep = sep.intersect(cq.Workplane("XY").circle(H + 0.5 * t).extrude(L))
-    body = body.union(sep)
-    for p in probe_points(feed):
+    if septum_sheet:
+        body = body.union(septum_solid(feed))
+    for p in (probe_points(feed) if probes else []):
         s = 1 if p["y"] > 0 else -1
         rod = (cq.Workplane("XZ", origin=(0, p["y"], p["z"])).circle(0.5 * feed.probe_diam)
                .extrude(s * feed.probe_len))
         body = body.union(rod)
     return body
+
+
+def septum_solid(feed: SeptumFeed):
+    """The septum sheet in place: the staircase extruded across its thickness, standing on the wall x = −H."""
+    import cadquery as cq
+    H, t, L = feed.half, feed.wall, feed.length
+    out = [(u - H, z) for u, z in feed.septum_outline()]
+    sep = (cq.Workplane("XZ", origin=(0, 0.5 * feed.septum_t, 0)).polyline(out).close()
+           .extrude(feed.septum_t))
+    if feed.shape == "round":                       # trim the full-height part to the round wall
+        sep = sep.intersect(cq.Workplane("XY").circle(H + 0.5 * t).extrude(L))
+    return sep
+
+
+def launcher_view(feed: SeptumFeed):
+    """The septum's connectors seen as the «Coaxial input» launcher of the other feeds (coax3d, saddle adapter)."""
+    from types import SimpleNamespace
+    return SimpleNamespace(con=feed.con, guide_diam=feed.size, wall=feed.wall, connector=feed.connector,
+                           seat=feed.seat if feed.shape == "round" else "shim", fix=feed.fix,
+                           probe_z=[feed.probe_z], probe_len=feed.probe_len, probe_diam=feed.probe_diam,
+                           lam_g=feed.lam_g, ports=2)
+
+
+def saddle_bytes(feed: SeptumFeed, fmt: str = "step") -> bytes:
+    """Saddle adapter between the round guide and the flat connector flange (OM6AA), one per connector."""
+    import tempfile
+    from types import SimpleNamespace
+    import cadquery as cq
+    from .cad import saddle_solid
+    s = saddle_solid(SimpleNamespace(coax=launcher_view(feed)))
+    with tempfile.TemporaryDirectory() as td:
+        p = Path(td) / f"saddle.{fmt}"
+        if fmt == "stl":
+            cq.exporters.export(s, str(p), tolerance=0.02, angularTolerance=0.1)
+        else:
+            cq.exporters.export(s, str(p))
+        return p.read_bytes()
+
+
+def holes_3d(feed: SeptumFeed) -> list:
+    """Connector positions in the form coax3d.parts wants (angle about the axis, z): port 1 on +y, port 2 on −y."""
+    return [{"angle_deg": 90.0 if p["port"] == 1 else 270.0, "z": p["z"], "port": p["port"]} for p in probe_points(feed)]
+
+
+def _tess(shape, tol):
+    v, f = shape.val().tessellate(tol, 0.2)
+    return np.array([(p.x, p.y, p.z) for p in v]), np.array(f, dtype=int)
+
+
+def full_figure(feed: SeptumFeed, cut: bool = True, exploded: bool = False, tr=lambda s: s, height: int = 620):
+    """The whole feed as it is built (Ivan, 6/12/2026): guide, back plate, choke, septum, and the two N/SMA
+    connectors with flange, PTFE, pin, probe, 4 screws each, nuts inside (through holes) and saddle or spot face
+    (round guide). cut: the x > 0, y < 0 quarter of the guide removed, to see the septum inside."""
+    import cadquery as cq
+    import plotly.graph_objects as go
+    from . import coax3d
+    tol = max(0.1, feed.lam0 / 250)
+    body = solid(feed, probes=False, septum_sheet=False)
+    R = feed.outer_radius + 5.0
+    if cut:
+        body = body.cut(cq.Workplane("XY").workplane(offset=-feed.back_t - 1).center(R / 2, -R / 2).rect(R, R)
+                        .extrude(feed.length + feed.back_t + 2))
+    traces = []
+    V, F = _tess(body, tol)
+    traces.append(coax3d._mesh(V, F, "#a5b4c4", tr("Guida e piastra di fondo") + (" " + tr("(sezionata)") if cut else ""),
+                               opacity=1.0))
+    V, F = _tess(septum_solid(feed), tol)
+    traces.append(coax3d._mesh(V, F, "#c9772b", tr("Setto"), opacity=1.0))
+    lau = launcher_view(feed)
+    ex = feed.con.flange * 1.2 if exploded else 0.0
+    traces += coax3d.parts(lau, holes_3d(feed), exploded=ex, nuts=feed.fix == "nut", tr=tr, tube=False)
+    for t_ in traces:                  # feed lying down: axis along the plot x, septum in the vertical plane
+        x, y, z = t_.x, t_.y, t_.z
+        t_.update(x=z, y=y, z=x)
+    fig = go.Figure(traces)
+    fig.update_layout(height=height, margin=dict(l=0, r=0, t=10, b=0), legend=dict(orientation="h", y=-0.02),
+                      scene=dict(aspectmode="data", xaxis_title=tr("asse del feed (mm)"), yaxis_title="y (mm)",
+                                 zaxis_title="x (mm)", camera=dict(eye=dict(x=0.35, y=-1.6, z=0.9))))
+    return fig
 
 
 def step_bytes(feed: SeptumFeed) -> bytes:
@@ -216,7 +299,7 @@ def figure(feed: SeptumFeed, height: int = 520):
                             name="setto", hoverinfo="name"))
     traces.append(go.Scatter3d(x=xs + [xs[0]], y=[0.0] * (len(xs) + 1), z=zs + [zs[0]], mode="lines",
                                line=dict(color="#7a3e0d", width=4), hoverinfo="skip", showlegend=False))
-    con = CONNECTORS[feed.connector]
+    con = feed.con
     for p in probe_points(feed):
         s = 1 if p["y"] > 0 else -1
         traces.append(go.Scatter3d(x=[0, 0], y=[p["y"], p["y"] - s * feed.probe_len], z=[p["z"], p["z"]],
@@ -371,18 +454,30 @@ def drawing_pdf(feed: SeptumFeed, path: str | Path | None = None, title: str | N
         ax2.axis("off")
         ax2.set_title("Vista dalla bocca / Front view", fontsize=10)
         ax3 = fig.add_axes([0.70, 0.08, 0.26, 0.32])
-        con = CONNECTORS[feed.connector]
+        from .probe import clear_hole
+        from .septum import hardware, seat_info
+        con = feed.con
         f = 0.5 * con.flange
+        fix_d = con.tap_drill if feed.fix == "tap" else clear_hole(con.screw)
         ax3.add_patch(Rectangle((-f, -f), 2 * f, 2 * f, fc="none", ec="#2b6cb0", ls="--"))
         ax3.add_patch(Circle((0, 0), 0.5 * con.ptfe_diam, fc="none", ec="k"))
         s = 0.5 * con.spacing
         for dx, dy in ((s, s), (-s, s), (-s, -s), (s, -s)):
-            ax3.add_patch(Circle((dx, dy), 0.5 * con.fix_hole, fc="none", ec="k"))
-        ax3.text(0, -f - 2.5, f"Foro centrale Ø{con.ptfe_diam:g}, 4 fori Ø{con.fix_hole:g} a {con.spacing:g} mm "
-                              f"({con.screw} con dado, o filettare con punta Ø{con.tap_drill:g})", ha="center",
+            ax3.add_patch(Circle((dx, dy), 0.5 * fix_d, fc="none", ec="k"))
+        how = (f"4 fori Ø{fix_d:g} da filettare {con.screw}" if feed.fix == "tap" else
+               f"4 fori passanti Ø{fix_d:g}, dado all'interno")
+        ax3.text(0, -f - 2.5, f"Foro centrale Ø{con.ptfe_diam:g}, {how}, interasse {con.spacing:g} mm", ha="center",
                  fontsize=7)
+        si = seat_info(feed)
+        seat_txt = {"shim": "", "saddle": f"Adattatore a sella (STEP/STL nel pacchetto): {con.flange:g} × {con.flange:g} mm, "
+                                           f"{si['saddle_centre']:.1f} mm al centro, {si['saddle_edge']:.2f} mm ai bordi",
+                    "flat": f"Zona spianata sotto la flangia: {con.flange:g} × {con.flange:g} mm, profonda {si['gap']:.2f} mm, "
+                            f"parete restante {si['wall_left']:.2f} mm"}[feed.seat if feed.shape == "round" else "shim"]
+        ax3.text(0, -f - 5.5, "Viteria: " + hardware(feed), ha="center", fontsize=7, weight="bold")
+        if seat_txt:
+            ax3.text(0, -f - 8.5, seat_txt, ha="center", fontsize=7)
         ax3.set_xlim(-1.4 * f, 1.4 * f)
-        ax3.set_ylim(-1.6 * f, 1.3 * f)
+        ax3.set_ylim(-1.6 * f - 6, 1.3 * f)
         ax3.set_aspect("equal")
         ax3.axis("off")
         ax3.set_title(f"Foratura connettore {feed.connector} (centro sull'asse della sonda)", fontsize=9)
@@ -456,6 +551,11 @@ def package_zip(feed: SeptumFeed, with_step: bool = True) -> bytes:
             z.writestr(f"{name}.step", step_bytes(feed))
             z.writestr(f"{name}.stl", stl_bytes(feed))
             z.writestr(f"{name}_setto.step", septum_step_bytes(feed))
-        z.writestr("LEGGIMI.txt", "\n".join([f"{k}: {v}" for k, v in summary(feed)] + [""] + feed.notes +
+            if feed.shape == "round" and feed.seat == "saddle":
+                z.writestr(f"{name}_sella_connettore.step", saddle_bytes(feed, "step"))
+                z.writestr(f"{name}_sella_connettore.stl", saddle_bytes(feed, "stl"))
+        from .septum import hardware
+        z.writestr("LEGGIMI.txt", "\n".join([f"{k}: {v}" for k, v in summary(feed)] + [f"Viteria: {hardware(feed)}", ""]
+                                            + feed.notes +
                                             [""] + [f"ATTENZIONE: {w}" for w in feed.warnings]))
     return buf.getvalue()

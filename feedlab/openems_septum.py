@@ -348,3 +348,45 @@ Risultati:  results.json in ogni cartella: caricali in FeedLab LSC, scheda «Fee
             rapporto assiale, diagrammi RHCP/LHCP) o «Full-wave openEMS» (feed + parabola, G/T).
 Serve openEMS >= 0.0.36 con i binding Python (numpy, h5py).
 """
+
+
+# ------------------------------------------------------------------ size and time of a run (Ivan, 6/12/2026)
+# time steps to the end criterion at 100 cells/λ in the feed, from the GitHub runs (fdtd/RISULTATI_septum.md):
+# feed alone ~65 000 (W1GHZ choke ~115 000, it rings longer), feed + dish ~30 000 (−35 dB); they grow with the
+# cells per λ (the time step follows the cell)
+_TS100 = {"feed": 65000, "choke": 115000, "dish": 30000}
+
+
+def estimate(feed: SeptumFeed, cfg) -> dict:
+    """Cells, memory and time steps of one port's run (the same mesh rules as the script)."""
+    import math as _m
+    from dataclasses import asdict as _ad
+    C = cfg if isinstance(cfg, dict) else _ad(cfg)
+    lam_min = 299792.458 / (C["f_hi"] * 1000.0)
+    lam0 = 299792.458 / (feed.f_ghz * 1000.0)
+    cpl = int(C["cells_per_lambda"])
+    res = lam_min / cpl
+    air = int(C.get("air_cells_per_lambda") or 0)
+    res_air = lam_min / air if 0 < air < cpl else res
+    gr = float(C.get("grading") or 1.4)
+    n_grade = _m.log(res_air / res) / _m.log(gr) if res_air > res else 0.0
+    grade_len = res * sum(gr ** k for k in range(int(n_grade)))
+    pad = float(C.get("pad_lambda") or 0.5) * lam0 + 10 * res_air
+
+    def n(fine, air_len):
+        return fine / res + 2 * n_grade + max(0.0, air_len - 2 * grade_len) / res_air + 16
+
+    r_feed = feed.outer_radius
+    dsh = C.get("dish") or {}
+    if dsh:
+        z_v = float(dsh["z_focus"]) + float(dsh["f"])
+        nxy = n(2 * r_feed, max(0.0, float(dsh["D"]) - 2 * r_feed) + 2 * pad)
+        nz = n(feed.length + feed.back_t, max(0.0, z_v - feed.length) + 2 * pad)
+        ts = _TS100["dish"]
+    else:
+        nxy = n(2 * r_feed, 2 * pad)
+        nz = n(feed.length + feed.back_t, 2 * pad)
+        ts = _TS100["choke" if feed.choke is not None else "feed"]
+    cells = nxy * nxy * nz
+    ts = int(ts * cpl / 100.0)
+    return {"cells": int(cells), "ram_mb": cells * 90 / 1e6 + 250, "timesteps": ts, "cell_steps": cells * ts}

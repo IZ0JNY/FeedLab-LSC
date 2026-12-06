@@ -22,6 +22,7 @@ from feedlab import credits as _credits_mod
 from feedlab import filenames as _filenames
 from feedlab import outdir as _outdir
 from feedlab import sim_export as _sim_export
+from feedlab import probe as _probe
 
 from feedlab import i18n
 from feedlab import diagnostics as _diag
@@ -292,7 +293,7 @@ def angle_at_db(theta_deg, level_db, at=-10.0) -> float | None:
 _INFO_DELTA = {"delta_color": "off", **({"delta_arrow": "off"} if "delta_arrow" in inspect.signature(_st.metric).parameters
                                          else {})}
 FILL_3D = 0.90         # every 3D view shows the whole part at 90 % of the largest size that fits the window (Ivan)
-LOBE_FILL_3D = 0.95    # 3D lobe: the circle it can turn in fills 95 % of the plot (whole lobe at any angle, Ivan)
+LOBE_FILL_3D = 0.72    # 3D lobe: the circle it can turn in fills 95 % of the plot (whole lobe at any angle, Ivan)
 _ORTHO = 0.463         # orthographic camera: an axis with aspectratio 1 spans this fraction of the plot height (measured)
 
 
@@ -442,7 +443,17 @@ def model3d_fig(geo, cut: bool):
         v, f = cad.profile_mesh(geo, n_phi=64, cut_deg=90 if cut else 0)
     fig = go.Figure(go.Mesh3d(x=v[:, 0], y=v[:, 1], z=v[:, 2], i=f[:, 0], j=f[:, 1], k=f[:, 2],
                               color=materials.color(S.get("material", "")), flatshading=False, lighting=dict(ambient=0.45, diffuse=0.8, specular=0.6, facenormalsepsilon=0, vertexnormalsepsilon=0),
-                              opacity=1.0))
+                              opacity=1.0, name=i18n.tr("Feed"), showlegend=False))
+    lau = getattr(geo, "coax", None)
+    if lau is not None and getattr(geo, "coax_holes", None):
+        # the connectors chosen in «Coaxial input» mounted on the feed, with screws, nuts and saddle (Ivan, 6/12/2026)
+        try:
+            from feedlab import coax3d as _c3m
+            for tr_ in _c3m.parts(lau, geo.coax_holes, nuts=lau.fix == "nut", tr=i18n.tr, tube=False):
+                fig.add_trace(tr_)
+            fig.update_layout(legend=dict(orientation="h", y=-0.02))
+        except Exception:
+            _diag.log_exc("3D model: connectors")
     fig.update_layout(height=900, margin=dict(l=0, r=0, t=40, b=0),
                       scene=dict(aspectmode="data", xaxis_title="x mm", yaxis_title="y mm", zaxis_title="z mm",
                                  camera=dict(eye=dict(x=1.25, y=1.25, z=0.9))),
@@ -1767,9 +1778,18 @@ def _lobe3d_view(pat):
 
 
 @_fragment
+def _hardware_line(lau):
+    """Screws (and nuts) of the connectors, next to every 3D that shows them and in the drawing (Ivan, 6/12/2026)."""
+    si = _probe.seat_info(lau)
+    st.markdown(_T("🔩 Viteria: {v}", v=_probe.hardware_text(lau.con.screw, si["screw_len"], lau.fix, lau.ports)))
+
+
 def _model3d_view(geo):
     cut = st.checkbox("Sezione a quarto (vedi l'interno)", True)
     st.plotly_chart(model3d_fig(geo, cut), width="stretch")
+    if getattr(geo, "coax", None) is not None:
+        _hardware_line(geo.coax)
+        st.caption("Connettore, flangia, viti e appoggio si scelgono nella scheda 🔌 Ingresso coassiale.")
     _zoom_hint()
 
 
@@ -2750,6 +2770,7 @@ def _coax_3d_section(geo, lau):
     try:
         fig = _c3.figure(lau, geo.coax_holes, 0.0, None, lau.con.flange * 1.2 if ex else 0.0, nuts, i18n.tr)
         st.plotly_chart(fig, width="stretch", key="coax_3d_fig")
+        _hardware_line(lau)
     except Exception:
         _diag.log_exc("3D view of the coaxial connector")
         st.info(i18n.tr("Vista 3D del connettore non disponibile."))

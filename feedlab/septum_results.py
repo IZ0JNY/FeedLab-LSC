@@ -131,3 +131,14 @@ def dish_efficiency(d: dict, fD: float, f_ghz: float | None = None, span_lambda:
     lam = 299.792458 / float(ff["f_ghz"])
     return {"eta": float(eta), "focus_mm": float(dz * lam), "spill": e.spillover, "illum": e.illumination,
             "phase": e.phase, "edge_db": e.edge_taper_db, "f_ghz": float(ff["f_ghz"]), "fD": float(fD)}
+
+
+def reference(kind: str) -> dict | None:
+    """openEMS run at 100 cells/λ of the feed as FeedLab designs it at 1296 MHz (port 1), shipped with FeedLab
+    (feedlab/data/septum_ref, made by tools/make_septum_ref.py). The septum is not solved by the fast simulation:
+    these are its results, valid on every band (the dimensions scale with λ)."""
+    p = Path(__file__).resolve().parent / "data" / "septum_ref" / f"{kind}.json"
+    try:
+        return json.loads(p.read_text())
+    except (OSError, ValueError):
+        return None

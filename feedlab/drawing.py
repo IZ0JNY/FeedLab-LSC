@@ -342,7 +342,8 @@ def _seat_lines(T, lau):
     else:
         first = T("Appoggio a mano: luce di {g:.2f} mm agli angoli della flangia (spiana una sede o spessora)").format(
             g=si["gap"])
-    return [first, T("Viti: {s} × {l} mm").format(s=lau.con.screw, l=si["screw_len"])]
+    from .probe import hardware_text
+    return [first, T("Viteria: {v}").format(v=hardware_text(lau.con.screw, si["screw_len"], lau.fix, lau.ports, tr=T))]
 
 
 def _fix_lines(T, con, h):

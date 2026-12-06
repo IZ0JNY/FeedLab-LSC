@@ -164,8 +164,9 @@ def _screw_d(screw: str) -> float:
 
 
 def parts(launcher, holes, z_base: float = 0.0, z_top: float | None = None, exploded: float = 0.0,
-          nuts: bool = False, tr=lambda s: s) -> list:
-    """Plotly traces of the input guide with its connectors."""
+          nuts: bool = False, tr=lambda s: s, tube: bool = True) -> list:
+    """Plotly traces of the input guide with its connectors. tube=False: only the connectors, screws, nuts and
+    saddle (to put them on the whole feed of the «3D model»)."""
     con = launcher.con
     R = launcher.guide_diam / 2
     w = launcher.wall
@@ -178,12 +179,13 @@ def parts(launcher, holes, z_base: float = 0.0, z_top: float | None = None, expl
     flats = [(math.radians(h["angle_deg"]), h["z"], con.flange / 2, si["flange_x"]) for h in holes] \
         if launcher.seat == "flat" else []
     # input tube cut open on the side of the viewer (−y, between −170° and −10°) so the probes inside show
-    V, F = tube_sector(z_base, z_top, R, Ro, math.radians(-25), math.radians(190), n=170 if flats else 100,
-                       flats=flats)
-    out.append(_mesh(V, F, COL["tube"], tr("Guida d'ingresso (tubo, sezionato)"), opacity=0.55))
-    zp = min(h["z"] for h in holes) - launcher.probe_z[0]                # inner face of the backshort
-    V, F = cylinder((0, 0, z_base), (0, 0, 1), Ro, max(zp - z_base, 0.8), n=90)
-    out.append(_mesh(V, F, COL["plate"], tr("Piastra di fondo (backshort)"), opacity=1.0))
+    if tube:
+        V, F = tube_sector(z_base, z_top, R, Ro, math.radians(-25), math.radians(190), n=170 if flats else 100,
+                           flats=flats)
+        out.append(_mesh(V, F, COL["tube"], tr("Guida d'ingresso (tubo, sezionato)"), opacity=0.55))
+        zp = min(h["z"] for h in holes) - launcher.probe_z[0]                # inner face of the backshort
+        V, F = cylinder((0, 0, z_base), (0, 0, 1), Ro, max(zp - z_base, 0.8), n=90)
+        out.append(_mesh(V, F, COL["plate"], tr("Piastra di fondo (backshort)"), opacity=1.0))
     sd = _screw_d(con.screw)
     first = True
     for h in holes:

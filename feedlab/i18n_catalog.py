@@ -6,6 +6,11 @@ contain numbers). Longer phrases win over shorter ones, so a sentence and its wo
 """
 
 ENTRIES = [
+    ('{n} viti {std} {s} × {l} mm, inox A2', '{n} {std} {s} × {l} mm socket head cap screws, stainless A2'),
+    ('{n} dadi {std} {s}, inox A2', '{n} {std} {s} hex nuts, stainless A2'),
+    ('Viteria: {v}', 'Screws: {v}'),
+    ('Connettore, flangia, viti e appoggio si scelgono nella scheda 🔌 Ingresso coassiale.', 'Connector, flange, screws and seat are chosen in the 🔌 Coaxial input tab.'),
+    ('🔩 Viteria: {v}', '🔩 Screws: {v}'),
     # FeedLab LSC phase 2: septum feeds (tab «Feed septum»)
     ('🌀 Feed septum', '🌀 Septum feed'),
     ('Feed septum (polarizzazione circolare, due porte coassiali)', 'Septum feed (circular polarisation, two coaxial ports)'),
